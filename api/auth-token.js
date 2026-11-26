@@ -23,7 +23,7 @@ const { tooManyAttempts } = require('./_rate-limit');
 const { createCustomToken } = require('./_custom-token');
 const { adminDb } = require('./_firebase-admin');
 
-const IP_POLICY = { max: 30, windowMs: 10 * 60 * 1000 };
+const IP_POLICY = { max: 150, windowMs: 15 * 60 * 1000 };
 
 module.exports = async function handler(req, res) {
     setCorsHeaders(res, req);

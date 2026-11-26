@@ -45,10 +45,12 @@ const safeRoll = (roll) => {
 
 const studentRef = (roll) => adminDb.doc(`admin/activity/students/${roll}`);
 const loginsCol  = () => adminDb.collection('admin/activity/logins');
+const syncsCol   = () => adminDb.collection('admin/activity/syncs');
 
 // Login events are a rolling window, not an archive. `expiresAt` is what a
 // Firestore TTL policy reaps on (same pattern as telemetry syncs).
 const LOGIN_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+const SYNC_RETENTION_MS  = 30 * 24 * 60 * 60 * 1000;
 
 // An IP is a rate-limit key elsewhere; here it is only ever a coarse
 // "same network?" signal, so it is keyed-hashed and truncated. Without a
@@ -82,7 +84,8 @@ const trim = (v, max) => {
  * @param {boolean} [p.isMock]
  */
 async function recordLogin({
-    rollNumber, outcome, method = 'password', studentName = null, studentPhoto = null, deviceId = null,
+    rollNumber, outcome, method = 'password', errorCode = null, errorStage = null,
+    studentName = null, studentPhoto = null, deviceId = null,
     ip = null, userAgent = null, appVersion = null, platform = null, isMock = false,
 }) {
     const roll = safeRoll(rollNumber);
@@ -94,12 +97,16 @@ async function recordLogin({
     // but it is not a sign-in: only a success advances the roster's counters.
     const succeeded = outcome === 'trusted' || outcome === 'otp-verified';
     const photo = succeeded ? studentPhotoUrl(studentPhoto) : null;
+    const cleanErrCode = trim(errorCode, 48);
+    const cleanErrStage = trim(errorStage, 32);
 
     const event = {
         rollNumber: roll,
         outcome,
         method,
         at: now,
+        ...(cleanErrCode ? { errorCode: cleanErrCode } : {}),
+        ...(cleanErrStage ? { errorStage: cleanErrStage } : {}),
         ...(trim(studentName, 120) ? { studentName: trim(studentName, 120) } : {}),
         expiresAt: new Date(Date.now() + LOGIN_RETENTION_MS),
         ...(deviceId ? { deviceId } : {}),
@@ -115,6 +122,7 @@ async function recordLogin({
         ...(photo ? { studentPhoto: photo } : {}),
         lastLoginAt: now,
         lastLoginOutcome: outcome,
+        ...(cleanErrCode ? { lastLoginErrorCode: cleanErrCode } : {}),
         lastSeenAt: now,
         createdAt: now,                                  // only lands on create (see below)
         loginAttempts: FieldValue.increment(1),
@@ -312,6 +320,53 @@ async function recordPing(rollNumber, { isMock = false, ...rest } = {}, screens 
     }
 }
 
+/**
+ * Server-side endpoint / parser / session telemetry. Guarantees Admin Health
+ * and Downtime panels stay populated even when client Firebase Auth fails.
+ */
+async function recordEndpointEvent({
+    rollNumber, endpoint, ok = true, durationMs = 0, error = null,
+    parserErrors = [], sessionEvent = null, isMock = false,
+}) {
+    if (isMock) return;
+    const roll = safeRoll(rollNumber);
+    const epName = trim(endpoint, 32);
+    if (!roll && !epName && !sessionEvent) return;
+
+    const cleanErr = trim(error, 200);
+    const cleanParsers = Array.isArray(parserErrors)
+        ? parserErrors.slice(0, 5).map((p) => ({
+            endpoint: trim(p?.endpoint || epName || 'sync', 32) || 'sync',
+            message: trim(p?.message || p?.error || '', 200) || 'parse error',
+        }))
+        : [];
+    const cleanSession = sessionEvent && sessionEvent.type
+        ? { type: trim(sessionEvent.type, 24), reason: trim(sessionEvent.reason || 'unknown', 48) }
+        : null;
+
+    const ms = Number.isFinite(durationMs) && durationMs >= 0 ? Math.min(Math.round(durationMs), 120000) : 0;
+    const doc = {
+        ...(roll ? { rollNumber: roll } : {}),
+        at: Date.now(),
+        timestamp: FieldValue.serverTimestamp(),
+        expiresAt: new Date(Date.now() + SYNC_RETENTION_MS),
+        endpoints: epName ? [{
+            name: epName,
+            status: ok ? 'ok' : 'fail',
+            durationMs: ms,
+            ...(cleanErr ? { error: cleanErr } : {}),
+        }] : [],
+        parserErrors: cleanParsers,
+        ...(cleanSession ? { sessionEvent: cleanSession } : {}),
+    };
+
+    try {
+        await syncsCol().add(doc);
+    } catch (err) {
+        warn('endpoint telemetry')(err);
+    }
+}
+
 /** Client build info, as the app reports it in headers. Untrusted, bounded. */
 function clientMeta(req) {
     const h = (req && req.headers) || {};
@@ -324,6 +379,6 @@ function clientMeta(req) {
 }
 
 module.exports = {
-    recordLogin, touchActive, recordPing, clientMeta, safeRoll, hashIp,
+    recordLogin, touchActive, recordPing, recordEndpointEvent, clientMeta, safeRoll, hashIp,
     dayKey, dayStartMs, sessionsFromBeats, pickScreens, SCREENS, TZ,
 };

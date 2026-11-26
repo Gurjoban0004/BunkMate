@@ -12,7 +12,14 @@
  */
 
 const crypto = require('crypto');
-const { loginLegacy, verifyOtpLegacy, encodeForm } = require('./_erp-provider');
+const {
+    loginLegacy,
+    verifyOtpLegacy,
+    resendOtpLegacy,
+    generateParentOtpLegacy,
+    forgotPasswordLegacy,
+    encodeForm,
+} = require('./_erp-provider');
 
 const ERP_BASE = process.env.ERP_BASE_URL;
 const SECRET   = process.env.ENCRYPTION_SECRET;
@@ -71,6 +78,18 @@ function cleanString(value, max) {
     if (typeof value !== 'string') return '';
     const s = value.trim();
     return s.length > max ? '' : s;
+}
+
+/**
+ * Normalize common roll-number entry mistakes (leading/trailing whitespace, or
+ * pasting `<roll>@chitkara.edu.in`) while leaving non-numeric usernames untouched.
+ */
+function normalizeUsername(value, max = 64) {
+    const cleaned = cleanString(value, 128);
+    if (!cleaned) return '';
+    const rollEmail = cleaned.match(/^(\d{6,16})@[a-z0-9.-]+$/i);
+    const normalized = rollEmail ? rollEmail[1] : cleaned;
+    return normalized.length > max ? '' : normalized;
 }
 
 /** Client IP as Vercel reports it. Never trusted for auth — only for rate-limit keys. */
@@ -161,12 +180,13 @@ function decryptPersistent(token) {
 // never says which. Only the login step knows the username, password and device
 // id the challenge was issued for, so all four are sealed together here and the
 // client hands the ticket straight back. Nothing in it can be swapped.
-function sealOtpTicket(authUserId, username, { password = '', deviceId = '' } = {}) {
+function sealOtpTicket(authUserId, username, { password = '', deviceId = '', authRoleId = '4' } = {}) {
     return _encrypt({
         authUserId: String(authUserId),
         username:   String(username).trim(),
         password:   String(password),
         deviceId:   String(deviceId),
+        authRoleId: String(authRoleId || '4'),
         iat:        Date.now(),
     }, OTP_TICKET_KEY);
 }
@@ -176,6 +196,18 @@ function sealOtpTicket(authUserId, username, { password = '', deviceId = '' } = 
  *   null if missing, forged, tampered with, or older than 15 minutes.
  */
 function openOtpTicket(ticket) {
+    const meta = openOtpTicketMeta(ticket);
+    if (!meta) return null;
+    return {
+        authUserId: meta.authUserId,
+        username:   meta.username,
+        password:   meta.password,
+        deviceId:   meta.deviceId,
+    };
+}
+
+/** Open an OTP ticket including sealed `authRoleId` for ChalkPad v2 OTP helpers. */
+function openOtpTicketMeta(ticket) {
     if (!ticket || typeof ticket !== 'string') return null;
     let data;
     try {
@@ -189,8 +221,9 @@ function openOtpTicket(ticket) {
     return {
         authUserId: String(data.authUserId),
         username,
-        password: typeof data.password === 'string' ? data.password : '',
-        deviceId: typeof data.deviceId === 'string' ? data.deviceId : '',
+        password:   typeof data.password === 'string' ? data.password : '',
+        deviceId:   typeof data.deviceId === 'string' ? data.deviceId : '',
+        authRoleId: data.authRoleId ? String(data.authRoleId) : '4',
     };
 }
 
@@ -232,7 +265,10 @@ async function reloginERP(username, password, otp, deviceId) {
     // otpHint is the college's own masked destination ("email address gur****@…").
     // It has to reach the student: this ERP mails the code, and a screen that says
     // "check your SMS" sends people looking in the wrong place until they give up.
-    return { needsOtp: true, authUserId: login.authUserId, deviceId: deviceIdUUID, otpHint: login.otpHint || '' };
+    const out = { needsOtp: true, authUserId: login.authUserId, deviceId: deviceIdUUID, otpHint: login.otpHint || '' };
+    // Attach roleId non-enumerably so strict equality checks on reloginERP's public shape remain intact.
+    Object.defineProperty(out, 'authRoleId', { value: login.session?.roleId || '4', enumerable: false });
+    return out;
 }
 
 /** Seal a full ERP session into a client token — the one shape used everywhere. */
@@ -248,6 +284,8 @@ function mintSessionToken(session, { username = '', studentName = '', isMock = f
         studentId:     session.studentId,
         studentName:   session.studentName || studentName || '',
         studentPhoto:  session.studentPhoto || '',
+        ...(session.cookies ? { cookies: session.cookies, cookiesAt: session.cookiesAt || Date.now() } : {}),
+        ...(session.photoCheckedAt ? { photoCheckedAt: session.photoCheckedAt } : {}),
         isMock:        session.isMock || isMock || false,
     });
 }
@@ -363,16 +401,21 @@ module.exports = {
     decryptPersistent,
     sealOtpTicket,
     openOtpTicket,
+    openOtpTicketMeta,
     ticketFingerprint,
     reloginERP,
     mintSessionToken,
     mintPersistentToken,
     verifyOtpWithERP,
+    resendOtpLegacy,
+    generateParentOtpLegacy,
+    forgotPasswordLegacy,
     isSessionDead,
     checkSessionAlive,
     setCorsHeaders,
     resolveDeviceId,
     cleanString,
+    normalizeUsername,
     getClientIp,
     encodeForm,
     MOBILE_HEADERS,

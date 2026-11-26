@@ -20,8 +20,10 @@
  * receives clean JSON only; nothing about the ERP's raw responses leaks out.
  */
 
-const { setCorsHeaders, isSessionDead, checkSessionAlive, ERP_BASE } = require('./_session-utils');
+const { setCorsHeaders, isSessionDead, checkSessionAlive, mintSessionToken, ERP_BASE } = require('./_session-utils');
 const { openSession, fetchWithLiveSession } = require('./_data-session');
+const { isAdminRoll } = require('./_firebase-admin');
+const { recordEndpointEvent = () => Promise.resolve() } = require('./_activity');
 const { saveResearch, RESEARCH_ID } = require('./_research');
 const { saveStudentPhoto } = require('./_student-photo');
 const { fetchSummaryV2, fetchRegisterLegacy, isRegisterTable } = require('./_erp-provider');
@@ -104,7 +106,7 @@ function extractSubjectFromParts(textParts, rawBlock) {
         if (m) percentage = parseFloat(m[1]);
     }
 
-    if (!name || (delivered === 0 && attended === 0)) return null;
+    if (!name || (delivered === 0 && attended === 0 && !/delivered\s*:\s*0/i.test(rawBlock))) return null;
     if (absent === 0 && delivered > attended) absent = delivered - attended;
 
     return {
@@ -203,6 +205,7 @@ module.exports = async function handler(req, res) {
         });
     }
 
+    const startedAt = Date.now();
     try {
         const live = await fetchWithLiveSession(
             res, session, persistentToken,
@@ -211,18 +214,66 @@ module.exports = async function handler(req, res) {
         );
         if (!live) return;
         if (live.transient) {
+            await recordEndpointEvent({
+                rollNumber: session.rollNumber,
+                endpoint: 'attendance',
+                ok: false,
+                durationMs: Date.now() - startedAt,
+                error: 'transient_upstream',
+                isMock: session.isMock,
+            });
             return res.status(200).json({ success: true, subjects: [], transient: true, fetchedAt: new Date().toISOString() });
         }
         const { result, refreshedToken } = live;
-        const withToken = refreshedToken ? { token: refreshedToken } : {};
+        let nextToken = refreshedToken;
 
-        if (keepAlive) return res.status(200).json({ success: true, alive: true, ...withToken });
+        // Run portrait backfill in parallel with HTML parsing and skip Firestore
+        // entirely when this session token already verified it within 24 hours.
+        const needsPhotoCheck = !live.session.photoCheckedAt
+            || (Date.now() - live.session.photoCheckedAt) > 86400000;
+        const photoPromise = needsPhotoCheck
+            ? saveStudentPhoto(live.session).then(() => {
+                live.session.photoCheckedAt = Date.now();
+                nextToken = mintSessionToken(live.session, { username: live.session.rollNumber });
+            }).catch(() => {})
+            : Promise.resolve();
 
-        // Await the portrait write before the serverless response freezes this instance.
-        await saveStudentPhoto(live.session);
+        if (keepAlive) {
+            await photoPromise;
+            const withToken = nextToken ? { token: nextToken } : {};
+            return res.status(200).json({ success: true, alive: true, isAdmin: isAdminRoll(session.rollNumber), ...withToken });
+        }
 
         const htmlContent = result.htmlBody;
         if (!htmlContent) {
+            await photoPromise;
+            const withToken = nextToken ? { token: nextToken } : {};
+            if (result.response?.ok) {
+                await recordEndpointEvent({
+                    rollNumber: session.rollNumber,
+                    endpoint: 'attendance',
+                    ok: true,
+                    durationMs: Date.now() - startedAt,
+                    isMock: session.isMock,
+                });
+                return res.status(200).json({
+                    success: true,
+                    subjects: [],
+                    empty: true,
+                    isAdmin: isAdminRoll(session.rollNumber),
+                    message: 'Attendance has not been uploaded yet for this session.',
+                    fetchedAt: new Date().toISOString(),
+                    ...withToken,
+                });
+            }
+            await recordEndpointEvent({
+                rollNumber: session.rollNumber,
+                endpoint: 'attendance',
+                ok: false,
+                durationMs: Date.now() - startedAt,
+                error: `empty_body_${result.response?.status || 0}`,
+                isMock: session.isMock,
+            });
             return res.status(502).json({ error: 'Empty response', message: 'The portal returned no attendance data.' });
         }
 
@@ -242,20 +293,44 @@ module.exports = async function handler(req, res) {
             : parseAttendanceHTML(htmlContent);
 
         if (subjects.length === 0) {
-            // Distinguish "not uploaded yet" (a valid empty state) from a real parse failure.
             const isEmptyState = /not uploaded|no records?\s*found|no data|attendance not/i.test(htmlContent);
             const hasDataStructure = /tt-box-new|id=['"]subject_\d+['"]|delivered\s*:/i.test(htmlContent);
-            if (isEmptyState && !hasDataStructure) {
+            if (isEmptyState || (!hasDataStructure && htmlContent.length < 4000)) {
+                await Promise.all([
+                    photoPromise,
+                    recordEndpointEvent({
+                        rollNumber: session.rollNumber,
+                        endpoint: 'attendance',
+                        ok: true,
+                        durationMs: Date.now() - startedAt,
+                        isMock: session.isMock,
+                    }),
+                ]);
+                const withToken = nextToken ? { token: nextToken } : {};
                 return res.status(200).json({
                     success: true, subjects: [], empty: true,
+                    isAdmin: isAdminRoll(session.rollNumber),
                     message: 'Attendance has not been uploaded yet for this session.',
                     fetchedAt: new Date().toISOString(),
                     ...withToken,
                 });
             }
             console.warn('[ATTENDANCE] parse produced no subjects', JSON.stringify({ source: result.source, length: htmlContent.length }));
+            await Promise.all([
+                photoPromise,
+                recordEndpointEvent({
+                    rollNumber: session.rollNumber,
+                    endpoint: 'attendance',
+                    ok: true,
+                    durationMs: Date.now() - startedAt,
+                    parserErrors: [{ endpoint: 'attendance', message: `0 subjects parsed (${result.source}, len ${htmlContent.length})` }],
+                    isMock: session.isMock,
+                }),
+            ]);
+            const withToken = nextToken ? { token: nextToken } : {};
             return res.status(200).json({
                 success: true, subjects: [],
+                isAdmin: isAdminRoll(session.rollNumber),
                 warning: 'Could not parse attendance data. The portal layout may have changed.',
                 ...withToken,
             });
@@ -267,18 +342,36 @@ module.exports = async function handler(req, res) {
             ? { calendar: register.calendar, registerSubjects: register.subjects, latestDate: register.latestDate }
             : {};
 
-        // Research dataset. Awaited on purpose — see api/_research.js: a serverless
-        // instance can be frozen the moment it responds, so a detached write may
-        // never land. Moved here from /api/erp-calendar along with the parse.
-        if (register) await saveResearch(researchId, { marks: register.marks, subjects: register.subjects }, consentedAt);
+        // Research dataset + portrait write + telemetry settle in parallel before response freezes instance.
+        await Promise.all([
+            photoPromise,
+            register ? saveResearch(researchId, { marks: register.marks, subjects: register.subjects }, consentedAt) : Promise.resolve(),
+            recordEndpointEvent({
+                rollNumber: session.rollNumber,
+                endpoint: 'attendance',
+                ok: true,
+                durationMs: Date.now() - startedAt,
+                isMock: session.isMock,
+            }),
+        ]);
+        const withToken = nextToken ? { token: nextToken } : {};
 
         return res.status(200).json({
             success: true, subjects, ...withCalendar,
+            isAdmin: isAdminRoll(session.rollNumber),
             fetchedAt: new Date().toISOString(), ...withToken,
         });
 
     } catch (err) {
         console.error('ERP attendance fetch error:', err.message);
+        await recordEndpointEvent({
+            rollNumber: session.rollNumber,
+            endpoint: 'attendance',
+            ok: false,
+            durationMs: Date.now() - startedAt,
+            error: err.message,
+            isMock: session.isMock,
+        });
         return res.status(502).json({ error: 'Fetch failed', message: 'Could not retrieve attendance. Please try again.' });
     }
 };

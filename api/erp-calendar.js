@@ -9,6 +9,7 @@
 
 const { setCorsHeaders, isSessionDead, ERP_BASE } = require('./_session-utils');
 const { openSession, fetchWithLiveSession } = require('./_data-session');
+const { recordEndpointEvent = () => Promise.resolve() } = require('./_activity');
 const { saveResearch, RESEARCH_ID } = require('./_research');
 const { fetchRegisterLegacy } = require('./_erp-provider');
 
@@ -43,10 +44,10 @@ function parseRegisterHTML(htmlContent) {
         allThContents.push(thExtractMatch[1]);
     }
 
-    // Filter for subject-name <th> cells: must contain a real subject code like (24CSE0212).
-    // Real codes: optional leading digits, then 2+ uppercase letters, then 4+ digits.
+    // Filter for subject-name <th> cells: must contain a real subject code like (24CSE0212) or (CS201).
+    // Real codes: optional leading digits, 2+ uppercase letters, optional hyphen/chars, 3+ digits.
     // Date-column headers like "1<br>20-01<br>1" contain no uppercase letters in parens.
-    const subjectCodePattern = /\(\d*[A-Z]{2,}\d{4,}[^)]*\)/;
+    const subjectCodePattern = /\(\d*[A-Z]{2,}[A-Z0-9-]*\d{3,}[^)]*\)/;
     const subjectHeaders = []; // [{ name, code }] in document order
     for (const thContent of allThContents) {
         if (!subjectCodePattern.test(thContent)) continue;
@@ -207,15 +208,20 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({ success: true, ...mockCalendar(), fetchedAt: new Date().toISOString() });
     }
 
+    const startedAt = Date.now();
     try {
         const live = await fetchWithLiveSession(res, session, persistentToken, fetchCalendar, calendarIsDead);
         if (!live) return;
-        if (live.transient) return res.status(200).json({ success: true, calendar: {}, transient: true });
+        if (live.transient) {
+            await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'calendar', ok: false, durationMs: Date.now() - startedAt, error: 'transient_upstream', isMock: session.isMock });
+            return res.status(200).json({ success: true, calendar: {}, transient: true });
+        }
         const { result, refreshedToken } = live;
         const withToken = refreshedToken ? { token: refreshedToken } : {};
 
         const htmlContent = result.htmlBody;
         if (!htmlContent) {
+            await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'calendar', ok: false, durationMs: Date.now() - startedAt, error: 'empty_body', isMock: session.isMock });
             return res.status(502).json({ error: 'Empty response', message: 'The portal returned no calendar data.' });
         }
 
@@ -225,9 +231,19 @@ module.exports = async function handler(req, res) {
             hasRegisterRows: /id=['"]subject_\d+['"]/.test(htmlContent),
         }));
 
-        // Research dataset (opt-in). `subjects` carries the ERP's own per-subject
-        // totals, which is what the dataset build validates the marks against.
-        await saveResearch(researchId, { marks, subjects }, consentedAt);
+        await Promise.all([
+            saveResearch(researchId, { marks, subjects }, consentedAt),
+            recordEndpointEvent({
+                rollNumber: session.rollNumber,
+                endpoint: 'calendar',
+                ok: true,
+                durationMs: Date.now() - startedAt,
+                parserErrors: subjects.length === 0 && htmlContent.length > 500
+                    ? [{ endpoint: 'calendar', message: `0 subjects parsed (len ${htmlContent.length})` }]
+                    : [],
+                isMock: session.isMock,
+            }),
+        ]);
 
         return res.status(200).json({
             success: true,
@@ -240,6 +256,7 @@ module.exports = async function handler(req, res) {
 
     } catch (err) {
         console.error('ERP calendar fetch error:', err.message);
+        await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'calendar', ok: false, durationMs: Date.now() - startedAt, error: err.message, isMock: session.isMock });
         return res.status(502).json({ error: 'Fetch failed', message: 'Could not retrieve calendar. Please try again.' });
     }
 };

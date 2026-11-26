@@ -11,7 +11,14 @@ import { useApp } from '../../context/AppContext';
 import ScreenHeader from '../../components/common/ScreenHeader';
 import { showAlert } from '../../utils/alert';
 import { friendlyError } from '../../utils/friendlyError';
-import { erpLogin, erpVerifyOtp, erpFetchAttendance, erpFetchCalendar } from '../../services/erpService';
+import {
+    erpLogin,
+    erpVerifyOtp,
+    erpResendOtp,
+    erpGenerateParentOtp,
+    erpFetchAttendance,
+    erpFetchCalendar,
+} from '../../services/erpService';
 import { saveErpToken, clearErpToken } from '../../storage/erpTokenStorage';
 import { mapErpToAppState, buildResyncPayload, mapCalendarToRecords } from '../../utils/erpAttendanceMapper';
 import OtpField from '../../components/setup/OtpField';
@@ -21,6 +28,18 @@ const STEP_LOGIN = 'login';
 const STEP_OTP = 'otp';
 const STEP_PREVIEW = 'preview';
 const STEP_SUCCESS = 'success';
+
+const normalizeRoll = (raw) => {
+    const trimmed = String(raw || '').trim();
+    const match = trimmed.match(/^(\d{6,16})@[a-z0-9.-]+$/i);
+    return match ? match[1] : trimmed;
+};
+
+const PARENT_RECIPIENTS = [
+    { key: 'father', label: 'Father' },
+    { key: 'mother', label: 'Mother' },
+    { key: 'guardian', label: 'Guardian' },
+];
 
 /**
  * ERP Connect Screen — Multi-step flow:
@@ -45,6 +64,10 @@ export default function ERPConnectScreen({ navigation }) {
     // OTP state
     const [authUserId, setAuthUserId] = useState('');
     const [otp, setOtp] = useState('');
+    const [otpHint, setOtpHint] = useState('');
+    const [parentOtpRequired, setParentOtpRequired] = useState(false);
+    const [parentRecipient, setParentRecipient] = useState('father');
+    const [parentOtpSent, setParentOtpSent] = useState(false);
     const [resendCooldown, setResendCooldown] = useState(0);
 
     // Preview state
@@ -62,7 +85,7 @@ export default function ERPConnectScreen({ navigation }) {
     const calendarRef = React.useRef(null);
 
     // Shared tail of the trusted-login and OTP-verify paths: persist the token,
-    // pull attendance, and advance to preview.
+    // pull attendance, and advance to preview (even when the term has 0 attendance yet).
     const finishWithSession = useCallback(async (sessionResult) => {
         setToken(sessionResult.token);
         setStudentName(sessionResult.studentName || '');
@@ -70,10 +93,7 @@ export default function ERPConnectScreen({ navigation }) {
         await saveErpToken(sessionResult.token, sessionResult.studentName || '', sessionResult.persistentToken);
 
         const attendanceResult = await erpFetchAttendance(sessionResult.token, sessionResult.persistentToken);
-        if (!attendanceResult.subjects || attendanceResult.subjects.length === 0) {
-            setError(attendanceResult.warning || 'No attendance found. Our college may not have recorded any classes yet.');
-            return;
-        }
+        const rawSubjects = Array.isArray(attendanceResult?.subjects) ? attendanceResult.subjects : [];
         calendarRef.current = attendanceResult.calendar
             ? {
                 calendar: attendanceResult.calendar,
@@ -81,30 +101,38 @@ export default function ERPConnectScreen({ navigation }) {
                 latestDate: attendanceResult.latestDate,
             }
             : null;
-        setErpSubjects(attendanceResult.subjects);
-        const mapping = mapErpToAppState(attendanceResult.subjects, state.subjects);
+        setErpSubjects(rawSubjects);
+        const mapping = rawSubjects.length > 0
+            ? mapErpToAppState(rawSubjects, state.subjects)
+            : { matchedUpdates: [], newSubjects: [] };
         setMappingResult(mapping);
         setStep(STEP_PREVIEW);
     }, [state.subjects, dispatch]);
 
     // ─── STEP 1: LOGIN ─────────────────────────────────────────────
     const handleLogin = useCallback(async () => {
-        if (!username.trim() || !password.trim()) {
+        const cleanUser = normalizeRoll(username);
+        if (!cleanUser || !password.trim()) {
             setError('Enter your ID and password.');
             return;
         }
+        if (cleanUser !== username) setUsername(cleanUser);
 
         setLoading(true);
         setError('');
 
         try {
-            const result = await erpLogin(username.trim(), password);
+            const result = await erpLogin(cleanUser, password);
             // Trusted device: full session, no OTP — finish directly.
             if (result.trusted && result.token) {
                 await finishWithSession(result);
                 return;
             }
             setAuthUserId(result.authUserId);
+            setOtpHint(result.otpHint || '');
+            setParentOtpRequired(!!result.parentOtp);
+            setParentOtpSent(false);
+            setOtp('');
             setStep(STEP_OTP);
         } catch (err) {
             setError(friendlyError(err, 'signin').message);
@@ -124,13 +152,42 @@ export default function ERPConnectScreen({ navigation }) {
         if (resendCooldown > 0 || loading) return;
         setError('');
         try {
-            const result = await erpLogin(username.trim(), password);
-            setAuthUserId(result.authUserId);
+            const res = await erpResendOtp(authUserId, parentOtpRequired ? parentRecipient : '');
+            if (res.otpHint) setOtpHint(res.otpHint);
             setResendCooldown(30);
         } catch (err) {
-            setError(friendlyError(err, 'signin').message);
+            if (err.code === 'OTP_EXPIRED' || err.status === 401) {
+                try {
+                    const result = await erpLogin(normalizeRoll(username), password);
+                    setAuthUserId(result.authUserId);
+                    setOtpHint(result.otpHint || '');
+                    setResendCooldown(30);
+                    return;
+                } catch (loginErr) {
+                    setError(friendlyError(loginErr, 'signin').message);
+                    return;
+                }
+            }
+            setError(friendlyError(err, 'otp').message);
         }
-    }, [username, password, resendCooldown, loading]);
+    }, [authUserId, parentOtpRequired, parentRecipient, username, password, resendCooldown, loading]);
+
+    const handleSendParentOtp = useCallback(async (recipient = parentRecipient) => {
+        if (loading || !authUserId) return;
+        setLoading(true);
+        setError('');
+        try {
+            const res = await erpGenerateParentOtp(authUserId, recipient);
+            setParentRecipient(recipient);
+            setParentOtpSent(true);
+            setOtpHint(res.otpHint || `${recipient}'s registered contact`);
+            setResendCooldown(45);
+        } catch (err) {
+            setError(friendlyError(err, 'otp').message);
+        } finally {
+            setLoading(false);
+        }
+    }, [authUserId, parentRecipient, loading]);
 
     // ─── STEP 2: OTP ───────────────────────────────────────────────
     const handleVerifyOtp = useCallback(async () => {
@@ -186,8 +243,9 @@ export default function ERPConnectScreen({ navigation }) {
         }
 
         // Save roll number for admin detection
-        if (username.trim()) {
-            dispatch({ type: 'SET_ERP_ROLL_NUMBER', payload: username.trim() });
+        const cleanUser = normalizeRoll(username);
+        if (cleanUser) {
+            dispatch({ type: 'SET_ERP_ROLL_NUMBER', payload: cleanUser });
         }
 
         setStep(STEP_SUCCESS);
@@ -333,30 +391,82 @@ export default function ERPConnectScreen({ navigation }) {
         <View style={styles.stepContainer}>
             <View style={styles.header}>
                 <View style={styles.headerMark}><View style={styles.headerMarkDot} /></View>
-                <Text style={styles.headerTitle}>Enter the code</Text>
+                <Text style={styles.headerTitle}>
+                    {parentOtpRequired && !parentOtpSent ? 'Choose who gets the code' : 'Enter the code'}
+                </Text>
                 <Text style={styles.headerSub}>
-                    Our college has emailed a code to the address on your college account.
+                    {parentOtpRequired && !parentOtpSent
+                        ? 'Your college account asks to send your login code to a parent or guardian contact.'
+                        : otpHint
+                            ? `Our college sent it to your ${otpHint}.`
+                            : 'Our college has emailed a code to the address on your college account.'}
                 </Text>
             </View>
 
-            <View style={styles.formCard}>
-                <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>VERIFICATION CODE</Text>
-                    <OtpField value={otp} onChange={(t) => { setOtp(t); setError(''); }} editable={!loading} />
+            {parentOtpRequired && (
+                <View style={[styles.formCard, { marginBottom: SPACING.md }]}>
+                    <Text style={styles.inputLabel}>SEND CODE TO</Text>
+                    <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
+                        {PARENT_RECIPIENTS.map(({ key, label }) => {
+                            const selected = parentRecipient === key;
+                            return (
+                                <TouchableOpacity
+                                    key={key}
+                                    style={[
+                                        styles.eyeButton,
+                                        {
+                                            flex: 1,
+                                            alignItems: 'center',
+                                            borderRadius: BORDER_RADIUS.sm,
+                                            borderWidth: 1,
+                                            borderColor: selected ? COLORS.primary : COLORS.border,
+                                            backgroundColor: selected ? COLORS.primaryLight : COLORS.inputBackground,
+                                        },
+                                    ]}
+                                    onPress={() => setParentRecipient(key)}
+                                    disabled={loading}
+                                >
+                                    <Text style={[styles.eyeIcon, !selected && { color: COLORS.textSecondary }]}>
+                                        {label}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                    <TouchableOpacity
+                        style={[styles.primaryButton, { marginTop: SPACING.sm }]}
+                        onPress={() => handleSendParentOtp(parentRecipient)}
+                        disabled={loading}
+                    >
+                        <Text style={styles.primaryButtonText}>
+                            {parentOtpSent ? 'Send again' : `Send code to ${parentRecipient}`}
+                        </Text>
+                    </TouchableOpacity>
                 </View>
-            </View>
+            )}
+
+            {(!parentOtpRequired || parentOtpSent) && (
+                <View style={styles.formCard}>
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.inputLabel}>VERIFICATION CODE</Text>
+                        <OtpField value={otp} onChange={(t) => { setOtp(t); setError(''); }} editable={!loading} />
+                    </View>
+                </View>
+            )}
 
             <View style={styles.otpActionsRow}>
-                <TouchableOpacity onPress={() => { setStep(STEP_LOGIN); setOtp(''); setError(''); }}>
+                <TouchableOpacity onPress={() => { setStep(STEP_LOGIN); setOtp(''); setError(''); setParentOtpRequired(false); setParentOtpSent(false); }}>
                     <Text style={styles.linkText}>← Back</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={handleResendOtp} disabled={resendCooldown > 0 || loading}>
-                    <Text style={[styles.linkText, (resendCooldown > 0 || loading) && styles.linkTextDisabled]}>
-                        {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Send a new code'}
-                    </Text>
-                </TouchableOpacity>
+                {(!parentOtpRequired || parentOtpSent) && (
+                    <TouchableOpacity onPress={handleResendOtp} disabled={resendCooldown > 0 || loading}>
+                        <Text style={[styles.linkText, (resendCooldown > 0 || loading) && styles.linkTextDisabled]}>
+                            {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Send a new code'}
+                        </Text>
+                    </TouchableOpacity>
+                )}
             </View>
-            <Text style={styles.otpHelp}>Didn't get it? Give it a moment, check your messages, then send a new one.</Text>
+            <Text style={styles.otpHelp}>Didn't get it? Give it a moment, check your spam folder, then send a new one.</Text>
         </View>
     );
 
@@ -370,9 +480,13 @@ export default function ERPConnectScreen({ navigation }) {
             <View style={styles.stepContainer}>
                 <View style={styles.header}>
                     <View style={styles.headerMark}><View style={styles.headerMarkDot} /></View>
-                    <Text style={styles.headerTitle}>Here's what we found</Text>
+                    <Text style={styles.headerTitle}>
+                        {erpSubjects.length > 0 ? "Here's what we found" : 'College account verified'}
+                    </Text>
                     <Text style={styles.headerSub}>
-                        {erpSubjects.length} subjects with attendance. Have a look, then bring them in.
+                        {erpSubjects.length > 0
+                            ? `${erpSubjects.length} subjects with attendance. Have a look, then bring them in.`
+                            : 'Our college has not posted attendance yet for this term. Connect now and it will sync automatically as soon as classes are marked.'}
                     </Text>
                 </View>
 
@@ -503,12 +617,14 @@ export default function ERPConnectScreen({ navigation }) {
                     onPress: handleVerifyOtp,
                     disabled: loading || otp.trim().length < 4,
                 };
-            case STEP_PREVIEW:
+            case STEP_PREVIEW: {
+                const count = (mappingResult?.matchedUpdates.length || 0) + (mappingResult?.newSubjects.length || 0);
                 return {
-                    text: `Bring in ${(mappingResult?.matchedUpdates.length || 0) + (mappingResult?.newSubjects.length || 0)} subjects`,
+                    text: count > 0 ? `Bring in ${count} subjects` : 'Connect account',
                     onPress: handleImport,
                     disabled: false,
                 };
+            }
             default:
                 return null;
         }

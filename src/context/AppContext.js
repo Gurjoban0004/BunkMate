@@ -551,7 +551,9 @@ export function AppProvider({ children }) {
 
             migrateToFirestore(local).catch((e) => logger.warn('⚠️ Migration failed:', e));
 
-            // Background: is the stored college session still usable / revoked / admin?
+            // Background: when already signed out, still verify local token & revocation via erpCheckSession.
+            // Normal connected boots run triggerErpSync() immediately below, which already checks
+            // revocation and admin status without paying a second cold-start /api/erp-session call.
             if (local.settings?.erpConnected) {
                 try {
                     const token = await getErpToken();
@@ -559,14 +561,16 @@ export function AppProvider({ children }) {
                         safeDispatch({ type: 'UPDATE_SETTINGS', payload: { erpConnected: false } });
                         return;
                     }
-                    const result = await erpCheckSession(token);
-                    if (cancelled) return;
-                    if (!result.valid && result.reason !== 'no_token') {
-                        safeDispatch({ type: 'UPDATE_SETTINGS', payload: { erpConnected: false } });
-                    } else if (result.valid) {
-                        safeDispatch({ type: 'UPDATE_SETTINGS', payload: { isAdmin: !!result.isAdmin } });
-                        if (result.revoked) {
-                            safeDispatch({ type: 'ACCESS_REVOKED', payload: { reason: result.revoked.reason } });
+                    if (local.erpSessionExpired) {
+                        const result = await erpCheckSession(token);
+                        if (cancelled) return;
+                        if (!result.valid && result.reason !== 'no_token') {
+                            safeDispatch({ type: 'UPDATE_SETTINGS', payload: { erpConnected: false } });
+                        } else if (result.valid) {
+                            safeDispatch({ type: 'UPDATE_SETTINGS', payload: { isAdmin: !!result.isAdmin } });
+                            if (result.revoked) {
+                                safeDispatch({ type: 'ACCESS_REVOKED', payload: { reason: result.revoked.reason } });
+                            }
                         }
                     }
                 } catch (e) {
@@ -620,10 +624,9 @@ export function AppProvider({ children }) {
 
     useEffect(() => {
         if (!isLoading && state.isAuthenticated && state.settings?.erpConnected) {
-            const timer = setTimeout(() => triggerErpSync(), 800);
-            return () => clearTimeout(timer);
+            // Fire immediately on startup — no artificial delay while cached attendance sits on screen.
+            triggerErpSync();
         }
-        return undefined;
     }, [isLoading, state.isAuthenticated, state.settings?.erpConnected, triggerErpSync]);
 
     return (

@@ -8,10 +8,15 @@ import { useBannerSlot } from './BannerSlot';
 export default function G4TimetablePrompt({ allowDismiss = true }) {
     const { state, dispatch, triggerErpSync } = useApp();
     const group = state.timetableMeta?.group;
-    const eligible = !state.settings?.academicCohort && (!allowDismiss || !state.settings?.cohortPromptDismissed) && (!group || isG4PortalGroup(group));
+    const mapped = React.useMemo(() => suppliedG4Timetable(state.subjects || []), [state.subjects]);
+    // Only offer the hardcoded CSE Sem 5 G4 fallback when the student's actual
+    // subjects match that cohort and any portal group matches (never for 2026+ batches).
+    const eligible = !state.settings?.academicCohort
+        && (!allowDismiss || !state.settings?.cohortPromptDismissed)
+        && (!group || isG4PortalGroup(group))
+        && !!mapped;
     const visible = useBannerSlot(4, eligible);
     if (!visible) return null;
-    const mapped = suppliedG4Timetable(state.subjects || []);
     const button = { minHeight: 48, padding: 10, justifyContent: 'center' };
     const text = { fontFamily: SERIF_FONT, fontSize: 15, color: PAPER.apricotInk };
     return <View style={{ margin: 20, padding: 12, borderRadius: 12, backgroundColor: PAPER.lavender }}>

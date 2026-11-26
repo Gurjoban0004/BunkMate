@@ -85,11 +85,34 @@ module.exports = async function handler(req, res) {
         });
 
     } catch (err) {
+        const attempt = err.otpAttempt !== undefined ? String(err.otpAttempt) : '';
         if (err.code === 'INVALID_OTP' || err.code === 'ERP_REJECTED') {
-            await recordLogin({ ...meta, outcome: 'rejected' });
-            return res.status(401).json({ error: 'Invalid OTP', message: 'The OTP you entered is incorrect' });
+            const errorCode = attempt === '4'
+                ? 'OTP_EXPIRED'
+                : (attempt === '9' ? 'OTP_LOCKOUT_WARNING' : 'INVALID_OTP');
+            const message = attempt === '4'
+                ? 'That OTP has expired. Tap Resend OTP to get a fresh code.'
+                : attempt === '9'
+                    ? 'Too many incorrect OTPs were entered and your portal access may be temporarily locked.'
+                    : 'The OTP you entered is incorrect';
+            await recordLogin({ ...meta, outcome: 'rejected', errorCode, errorStage: 'otp' });
+            return res.status(attempt === '9' ? 403 : 401).json({
+                error: 'Invalid OTP',
+                code: errorCode,
+                message,
+                ...(attempt ? { otpAttempt: err.otpAttempt } : {}),
+            });
+        }
+        if (err.code === 'ERP_TIMEOUT') {
+            await recordLogin({ ...meta, outcome: 'error', errorCode: 'PORTAL_TIMEOUT', errorStage: 'otp' });
+            return res.status(504).json({
+                error: 'Portal timeout',
+                code: 'PORTAL_TIMEOUT',
+                message: 'Our college portal took too long while verifying your code. Please try again.',
+            });
         }
         console.error('ERP OTP verification error:', err.message);
-        return res.status(502).json({ error: 'Verification failed', message: 'Could not verify OTP. Please try again.' });
+        await recordLogin({ ...meta, outcome: 'error', errorCode: err.code || 'OTP_VERIFY_FAILED', errorStage: 'otp' });
+        return res.status(502).json({ error: 'Verification failed', code: err.code || 'OTP_VERIFY_FAILED', message: 'Could not verify OTP. Please try again.' });
     }
 };

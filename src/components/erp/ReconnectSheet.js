@@ -16,7 +16,7 @@ import {
     StyleSheet, Platform, KeyboardAvoidingView,
 } from 'react-native';
 import { useApp } from '../../context/AppContext';
-import { erpRequestOtp, erpRefreshSession } from '../../services/erpService';
+import { erpRequestOtp, erpRefreshSession, erpResendOtp } from '../../services/erpService';
 import { updateErpToken, clearErpToken, getErpPersistentToken } from '../../storage/erpTokenStorage';
 import { COLORS, SPACING, FONT_SIZES, RADIUS, SHADOWS, TYPOGRAPHY } from '../../theme/theme';
 import { logger } from '../../utils/logger';
@@ -77,6 +77,25 @@ export default function ReconnectSheet() {
         }
     }, [finish, giveUpToSettings]);
 
+    const handleResend = useCallback(async () => {
+        if (!ticket) { await handleSendCode(); return; }
+        setLoading(true);
+        setError('');
+        try {
+            const res = await erpResendOtp(ticket);
+            if (res.otpHint) setOtpHint(res.otpHint);
+        } catch (err) {
+            if (err.code === 'OTP_EXPIRED' || err.status === 401) {
+                setLoading(false);
+                await handleSendCode();
+                return;
+            }
+            setError(friendlyError(err, 'otp').message);
+        } finally {
+            setLoading(false);
+        }
+    }, [ticket, handleSendCode]);
+
     const handleVerify = useCallback(async () => {
         const code = otp.trim();
         if (code.length < 4) { setError('Enter the whole code.'); return; }
@@ -136,7 +155,7 @@ export default function ReconnectSheet() {
                             </Text>}
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.secondaryBtn} onPress={isOtp ? handleSendCode : close} disabled={loading}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={isOtp ? handleResend : close} disabled={loading}>
                         <Text style={styles.secondaryBtnText}>{isOtp ? 'Send a new code' : 'Not now'}</Text>
                     </TouchableOpacity>
                 </View>

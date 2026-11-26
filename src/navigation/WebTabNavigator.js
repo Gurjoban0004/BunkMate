@@ -24,7 +24,7 @@ import { isAdminUser } from '../services/adminService';
 import { trackScreen } from '../services/usage';
 
 // Web only — AdminTab.native.js is an empty stub, so the panel is not in the APK.
-import { ADMIN_AVAILABLE, AdminScreen } from './AdminTab';
+import { ADMIN_AVAILABLE, AdminScreen, preloadAdminPanel } from './AdminTab';
 
 export default function WebTabNavigator() {
     const styles = getStyles();
@@ -94,6 +94,21 @@ export default function WebTabNavigator() {
     useEffect(() => {
         if (!isAdmin && currentTab === 'Admin') setCurrentTab('Today');
     }, [isAdmin, currentTab]);
+
+    // Preload AdminScreen code chunk + dashboard metrics in the background on app open for admins.
+    useEffect(() => {
+        if (!isAdmin || Platform.OS !== 'web') return undefined;
+        const id = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+            ? window.requestIdleCallback(() => preloadAdminPanel(), { timeout: 1500 })
+            : setTimeout(() => preloadAdminPanel(), 900);
+        return () => {
+            if (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+                try { window.cancelIdleCallback(id); } catch { clearTimeout(id); }
+            } else {
+                clearTimeout(id);
+            }
+        };
+    }, [isAdmin]);
 
     const mockNavigation = useMemo(() => ({
         navigate: (screenOrTabName, params = {}) => {

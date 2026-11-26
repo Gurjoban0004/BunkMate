@@ -6,7 +6,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, SPACING, FONT_SIZES, BORDER_RADIUS, SHADOWS, TYPOGRAPHY, PALETTES, MOTION, PAPER } from '../../theme/theme';
 import { useApp } from '../../context/AppContext';
-import { erpLogin, erpVerifyOtp, erpFetchAttendance, erpFetchCalendar, erpFetchTimetable } from '../../services/erpService';
+import {
+    erpLogin,
+    erpVerifyOtp,
+    erpResendOtp,
+    erpGenerateParentOtp,
+    erpForgotPassword,
+    erpFetchAttendance,
+    erpFetchCalendar,
+    erpFetchTimetable,
+} from '../../services/erpService';
 import { saveErpToken } from '../../storage/erpTokenStorage';
 import { mapErpToAppState, mapCalendarToRecords, buildErpNameMap, mapTimetableToState } from '../../utils/erpAttendanceMapper';
 import { registerUser } from '../../utils/firebaseHelpers';
@@ -50,6 +59,18 @@ const IMPORT_TASKS = [
 // this used to be 950ms of pure theatre on top of three live network calls.
 const settle = (ms = 160) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const normalizeRoll = (raw) => {
+    const trimmed = String(raw || '').trim();
+    const match = trimmed.match(/^(\d{6,16})@[a-z0-9.-]+$/i);
+    return match ? match[1] : trimmed;
+};
+
+const PARENT_RECIPIENTS = [
+    { key: 'father', label: 'Father' },
+    { key: 'mother', label: 'Mother' },
+    { key: 'guardian', label: 'Guardian' },
+];
+
 export default function ERPSetupScreen({ navigation }) {
     const { state, dispatch } = useApp();
     const styles = getStyles();
@@ -67,6 +88,8 @@ export default function ERPSetupScreen({ navigation }) {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
+    const [showForgotPassword, setShowForgotPassword] = useState(false);
+    const [forgotMessage, setForgotMessage] = useState(null);
 
     // OTP
     const [authUserId, setAuthUserId] = useState('');
@@ -75,22 +98,24 @@ export default function ERPSetupScreen({ navigation }) {
     // verbatim: this ERP mails the code — it never texts it — and "check your
     // SMS" sent people hunting through the wrong inbox until they gave up.
     const [otpHint, setOtpHint] = useState('');
+    const [parentOtpRequired, setParentOtpRequired] = useState(false);
+    const [parentRecipient, setParentRecipient] = useState('father');
+    const [parentOtpSent, setParentOtpSent] = useState(false);
 
     // Data
-    const [token, setToken] = useState('');
     const tokenRef = React.useRef(''); // BUG-06 fix: ref avoids stale closure
     const persistentRef = React.useRef(null);
     const [studentName, setStudentName] = useState('');
-    const [mappingResult, setMappingResult] = useState(null);
-    // Filled in the moment the session lands, so the theme step is the only wait.
-    const calendarRef = React.useRef(null);   // register calendar, from the attendance answer
+    // Started in background as soon as the session lands so OTP verification never blocks.
+    const attendanceRef = React.useRef(null);
     const timetableRef = React.useRef(null);  // in-flight timetable request
 
     // ─── STEP 1: SIGN IN ───────────────────────────────────────────
     // Shared tail of both the trusted-login and OTP-verify paths: persist the
-    // token, pull the attendance preview, and advance to the theme step.
+    // token, kick off attendance + timetable prefetches in background, and
+    // advance straight to the theme step so an empty or slow register never traps
+    // the student on the OTP screen.
     const finishWithSession = useCallback(async (sessionResult) => {
-        setToken(sessionResult.token);
         tokenRef.current = sessionResult.token;
         persistentRef.current = sessionResult.persistentToken || null;
         setStudentName(sessionResult.studentName || '');
@@ -98,46 +123,28 @@ export default function ERPSetupScreen({ navigation }) {
         dispatch({ type: 'UPDATE_SETTINGS', payload: { isAdmin: !!sessionResult.isAdmin } });
         await saveErpToken(sessionResult.token, sessionResult.studentName || '', sessionResult.persistentToken);
 
-        // The timetable is a different portal page and needs nothing from the
-        // register, so it goes out now and lands while the student picks a theme.
-        // Rejections are folded to null here rather than left for handleImport:
-        // nothing awaits this for several seconds, and a missing timetable has
-        // never been worth failing setup over.
         timetableRef.current = erpFetchTimetable(sessionResult.token, sessionResult.persistentToken)
             .then((data) => data, () => null);
+        // Settle into { ok, data } | { ok, error } immediately so a transient failure
+        // while picking a theme never triggers an unhandled rejection.
+        attendanceRef.current = erpFetchAttendance(sessionResult.token, sessionResult.persistentToken)
+            .then((data) => ({ ok: true, data }), (error) => ({ ok: false, error }));
 
-        const attendanceResult = await erpFetchAttendance(sessionResult.token, sessionResult.persistentToken);
-        if (!attendanceResult.subjects || attendanceResult.subjects.length === 0) {
-            setError({
-                title: 'No attendance yet',
-                message: attendanceResult.warning
-                    || 'Our college has not recorded any attendance for this term yet. Try again once your first classes are marked.',
-            });
-            return;
-        }
-        // The register the totals came from IS the calendar. Keeping it here is what
-        // removes the /api/erp-calendar round trip from onboarding entirely.
-        calendarRef.current = attendanceResult.calendar
-            ? {
-                calendar: attendanceResult.calendar,
-                subjects: attendanceResult.registerSubjects,
-                latestDate: attendanceResult.latestDate,
-            }
-            : null;
-        const mapping = mapErpToAppState(attendanceResult.subjects, []);
-        setMappingResult(mapping);
         setStep(STEP_THEME);
     }, [dispatch]);
 
     const handleLogin = useCallback(async () => {
-        if (!username.trim() || !password.trim()) {
+        const cleanUser = normalizeRoll(username);
+        if (!cleanUser || !password.trim()) {
             setError({ title: 'Two fields to go', message: 'Enter your ID and password to continue.' });
             return;
         }
+        if (cleanUser !== username) setUsername(cleanUser);
         setLoading(true);
         setError(null);
+        setForgotMessage(null);
         try {
-            const result = await erpLogin(username.trim(), password);
+            const result = await erpLogin(cleanUser, password);
             // Trusted device: the ERP returned a full session and sent NO OTP.
             // Skip the OTP screen and finish with the token directly.
             if (result.trusted && result.token) {
@@ -146,6 +153,9 @@ export default function ERPSetupScreen({ navigation }) {
             }
             setAuthUserId(result.authUserId);
             setOtpHint(result.otpHint || '');
+            setParentOtpRequired(!!result.parentOtp);
+            setParentOtpSent(false);
+            setOtp('');
             setStep(STEP_OTP);
         } catch (err) {
             logger.warn('Sign-in failed:', err.message);
@@ -155,6 +165,30 @@ export default function ERPSetupScreen({ navigation }) {
         }
     }, [username, password, finishWithSession]);
 
+    const handleForgotPassword = useCallback(async () => {
+        const cleanUser = normalizeRoll(username);
+        if (!cleanUser) {
+            setError({ title: 'Enter your roll number', message: 'Type your roll number above so Chalkpad knows where to send the reset email.' });
+            return;
+        }
+        if (cleanUser !== username) setUsername(cleanUser);
+        setLoading(true);
+        setError(null);
+        setForgotMessage(null);
+        try {
+            const res = await erpForgotPassword(cleanUser);
+            setForgotMessage({ tone: 'info', title: 'Reset email sent', message: res.message });
+        } catch (err) {
+            setForgotMessage({
+                tone: 'caution',
+                title: 'Could not send reset email',
+                message: err.data?.message || friendlyError(err, 'signin').message,
+            });
+        } finally {
+            setLoading(false);
+        }
+    }, [username]);
+
     // Resend-OTP cooldown countdown
     useEffect(() => {
         if (resendCooldown <= 0) return undefined;
@@ -162,20 +196,52 @@ export default function ERPSetupScreen({ navigation }) {
         return () => clearTimeout(t);
     }, [resendCooldown]);
 
-    // Re-request a code by re-running the login call (throttled to every 30s)
+    // Resend via ChalkPad's /mobile/resendOtpV2 (without replaying password);
+    // fall back to full login only if the challenge ticket itself expired.
     const handleResendOtp = useCallback(async () => {
         if (resendCooldown > 0 || loading) return;
         setError(null);
         try {
-            const result = await erpLogin(username.trim(), password);
-            setAuthUserId(result.authUserId);
-            setOtpHint(result.otpHint || '');
+            const res = await erpResendOtp(authUserId, parentOtpRequired ? parentRecipient : '');
+            if (res.otpHint) setOtpHint(res.otpHint);
             setResendCooldown(30);
         } catch (err) {
+            if (err.code === 'OTP_EXPIRED' || err.status === 401) {
+                try {
+                    const cleanUser = normalizeRoll(username);
+                    const result = await erpLogin(cleanUser, password);
+                    setAuthUserId(result.authUserId);
+                    setOtpHint(result.otpHint || '');
+                    setResendCooldown(30);
+                    return;
+                } catch (loginErr) {
+                    logger.warn('Resend fallback login failed:', loginErr.message);
+                    setError(friendlyError(loginErr, 'signin'));
+                    return;
+                }
+            }
             logger.warn('Resend failed:', err.message);
-            setError(friendlyError(err, 'signin'));
+            setError(friendlyError(err, 'otp'));
         }
-    }, [username, password, resendCooldown, loading]);
+    }, [authUserId, parentOtpRequired, parentRecipient, username, password, resendCooldown, loading]);
+
+    const handleSendParentOtp = useCallback(async (recipient = parentRecipient) => {
+        if (loading || !authUserId) return;
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await erpGenerateParentOtp(authUserId, recipient);
+            setParentRecipient(recipient);
+            setParentOtpSent(true);
+            setOtpHint(res.otpHint || `${recipient}'s registered contact`);
+            setResendCooldown(45);
+        } catch (err) {
+            logger.warn('Parent OTP request failed:', err.message);
+            setError(friendlyError(err, 'otp'));
+        } finally {
+            setLoading(false);
+        }
+    }, [authUserId, parentRecipient, loading]);
 
     // ─── STEP 2: VERIFY ────────────────────────────────────────────
     const handleVerifyOtp = useCallback(async () => {
@@ -199,42 +265,59 @@ export default function ERPSetupScreen({ navigation }) {
 
     // ─── STEP 3: IMPORT & COMPLETE SETUP ────────────────────────────
     const handleImport = useCallback(async () => {
-        if (!mappingResult) return;
+        const cleanUser = normalizeRoll(username);
         setError(null);
         setImportStep(0);
         setStep(STEP_IMPORTING);
 
         try {
-            // The roll number the student just signed in with IS the account id.
-            const userId = await registerUser(username.trim()) || state.userId;
+            const currentToken = tokenRef.current; // BUG-06 fix: use ref
+            const attendancePromise = attendanceRef.current
+                || erpFetchAttendance(currentToken, persistentRef.current)
+                    .then((data) => ({ ok: true, data }), (error) => ({ ok: false, error }));
+            // Retry cleanly if a previous attempt failed.
+            attendanceRef.current = attendancePromise;
+
+            const [userId, attWrap] = await Promise.all([
+                registerUser(cleanUser),
+                attendancePromise,
+            ]);
+            if (!attWrap?.ok) throw (attWrap?.error || new Error('Could not fetch attendance.'));
+            const attendanceResult = attWrap.data;
+            if (attendanceResult?.sessionExpired) {
+                const sessionErr = new Error(attendanceResult.reason || 'College session expired.');
+                sessionErr.data = attendanceResult;
+                throw sessionErr;
+            }
+
             if (userId && userId !== state.userId) {
                 dispatch({ type: 'SET_USER_ID', payload: userId });
             }
             dispatch({ type: 'SET_AUTHENTICATED', payload: true });
 
-            // Set subjects from ERP
-            const allSubjects = [...mappingResult.newSubjects];
-            dispatch({ type: 'SET_SUBJECTS', payload: allSubjects });
-
-            // Set initial attendance
-            const updates = allSubjects.map(sub => ({
-                id: sub.id,
-                initialTotal: sub.initialTotal,
-                initialAttended: sub.initialAttended,
-            }));
-            dispatch({ type: 'SET_INITIAL_ATTENDANCE', payload: updates });
-
-            // Set student name
             if (studentName) {
                 dispatch({ type: 'SET_USER_NAME', payload: studentName });
             }
-
-            // Save roll number for admin detection
-            if (username.trim()) {
-                dispatch({ type: 'SET_ERP_ROLL_NUMBER', payload: username.trim() });
+            if (cleanUser) {
+                dispatch({ type: 'SET_ERP_ROLL_NUMBER', payload: cleanUser });
             }
 
-            // Set ERP connected
+            const rawSubjects = Array.isArray(attendanceResult?.subjects) ? attendanceResult.subjects : [];
+            const mapping = rawSubjects.length > 0 ? mapErpToAppState(rawSubjects, []) : { newSubjects: [], matchedUpdates: [] };
+            const allSubjects = [...mapping.newSubjects];
+
+            if (allSubjects.length > 0) {
+                dispatch({ type: 'SET_SUBJECTS', payload: allSubjects });
+                dispatch({
+                    type: 'SET_INITIAL_ATTENDANCE',
+                    payload: allSubjects.map(sub => ({
+                        id: sub.id,
+                        initialTotal: sub.initialTotal,
+                        initialAttended: sub.initialAttended,
+                    })),
+                });
+            }
+
             dispatch({
                 type: 'UPDATE_SETTINGS',
                 payload: {
@@ -243,7 +326,6 @@ export default function ERPSetupScreen({ navigation }) {
                 },
             });
 
-            // Set tracking config
             const todayStr = getTodayKey(state.devDate);
             dispatch({
                 type: 'SET_TRACKING_CONFIG',
@@ -253,19 +335,35 @@ export default function ERPSetupScreen({ navigation }) {
             await settle();
             setImportStep(1);
 
-            // The calendar normally arrived with the attendance answer; only the
-            // summary-card fallback still needs a request of its own.
+            // Sync register calendar when present or when subjects exist (summary-card fallback).
             try {
-                const currentToken = tokenRef.current; // BUG-06 fix: use ref
-                if (calendarRef.current || currentToken) {
-                    const calData = calendarRef.current
-                        || await erpFetchCalendar(currentToken, persistentRef.current);
-                    if (calData.calendar && Object.keys(calData.calendar).length > 0) {
-                        const step1NameMap = buildErpNameMap(mappingResult.matchedUpdates || [], mappingResult.newSubjects || []);
+                if (attendanceResult?.calendar && Object.keys(attendanceResult.calendar).length > 0) {
+                    const step1NameMap = buildErpNameMap(mapping.matchedUpdates || [], mapping.newSubjects || []);
+                    const result = mapCalendarToRecords(
+                        attendanceResult.calendar,
+                        attendanceResult.registerSubjects,
+                        allSubjects,
+                        step1NameMap,
+                    );
+                    if (result.newSubjects.length > 0) {
+                        dispatch({ type: 'SET_SUBJECTS', payload: [...allSubjects, ...result.newSubjects] });
+                    }
+                    dispatch({
+                        type: 'ERP_OVERWRITE_CALENDAR',
+                        payload: {
+                            records: result.records,
+                            trackingStartDate: result.earliestDate,
+                            latestErpDate: result.latestDate,
+                            lastSubjectSyncDates: result.lastSubjectSyncDates,
+                        },
+                    });
+                } else if (rawSubjects.length > 0 && currentToken) {
+                    const calData = await erpFetchCalendar(currentToken, persistentRef.current);
+                    if (calData?.calendar && Object.keys(calData.calendar).length > 0) {
+                        const step1NameMap = buildErpNameMap(mapping.matchedUpdates || [], mapping.newSubjects || []);
                         const result = mapCalendarToRecords(calData.calendar, calData.subjects, allSubjects, step1NameMap);
                         if (result.newSubjects.length > 0) {
-                            const updatedSubjects = [...allSubjects, ...result.newSubjects];
-                            dispatch({ type: 'SET_SUBJECTS', payload: updatedSubjects });
+                            dispatch({ type: 'SET_SUBJECTS', payload: [...allSubjects, ...result.newSubjects] });
                         }
                         dispatch({
                             type: 'ERP_OVERWRITE_CALENDAR',
@@ -285,10 +383,8 @@ export default function ERPSetupScreen({ navigation }) {
             setImportStep(2);
 
             // Fetch the real timetable from the portal so Today shows actual classes
-            // and times from day one — no reliance on the history-derived guess.
+            // and times from day one — even for brand-new batches before attendance starts.
             try {
-                // Started when the session landed, so this is normally an await on
-                // a promise that resolved while the theme step was on screen.
                 const ttData = await timetableRef.current;
                 if (ttData?.success && ttData.source !== 'empty') {
                     const mapped = mapTimetableToState(ttData.timetable, ttData.timeSlots, allSubjects);
@@ -318,11 +414,12 @@ export default function ERPSetupScreen({ navigation }) {
             // Complete setup — go straight to the main app.
             dispatch({ type: 'COMPLETE_SETUP' });
         } catch (err) {
+            attendanceRef.current = null; // allow retry on tap "Try again"
             logger.error('Setup import failed:', err);
             setError(friendlyError(err, 'import'));
             setStep(STEP_FAILED);
         }
-    }, [mappingResult, studentName, username, state.userId, state.devDate, dispatch]); // CR-05 fix: removed `token` — tokenRef.current is used inside instead
+    }, [studentName, username, state.userId, state.devDate, dispatch]);
 
     // ─── RENDER: SIGN IN ────────────────────────────────────────────
     const renderLogin = () => (
@@ -379,6 +476,42 @@ export default function ERPSetupScreen({ navigation }) {
                         </TouchableOpacity>
                     </View>
                 </View>
+
+                <TouchableOpacity
+                    style={styles.forgotToggle}
+                    onPress={() => { setShowForgotPassword((v) => !v); setForgotMessage(null); }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Forgot password"
+                >
+                    <Text style={styles.forgotToggleText}>
+                        {showForgotPassword ? 'Hide password help' : 'Forgot Chalkpad password?'}
+                    </Text>
+                </TouchableOpacity>
+
+                {showForgotPassword && (
+                    <View style={styles.forgotBox}>
+                        <Text style={styles.forgotHint}>
+                            Send a reset link to the email registered on roll number {normalizeRoll(username) || 'above'}.
+                        </Text>
+                        <TouchableOpacity
+                            style={[styles.forgotButton, loading && styles.resendTextDisabled]}
+                            onPress={handleForgotPassword}
+                            disabled={loading}
+                            accessibilityRole="button"
+                            accessibilityLabel="Send password reset email"
+                        >
+                            <Text style={styles.forgotButtonText}>Send reset email</Text>
+                        </TouchableOpacity>
+                        {forgotMessage && (
+                            <Notice
+                                tone={forgotMessage.tone}
+                                title={forgotMessage.title}
+                                message={forgotMessage.message}
+                                style={{ marginTop: SPACING.sm }}
+                            />
+                        )}
+                    </View>
+                )}
             </View>
 
             <View style={styles.securityBadge}>
@@ -395,42 +528,89 @@ export default function ERPSetupScreen({ navigation }) {
         <View style={styles.formSection}>
             <View style={styles.sectionHeader}>
                 <SetupIllustration name="code" />
-                <Text style={styles.sectionTitle}>Enter the code</Text>
+                <Text style={styles.sectionTitle}>
+                    {parentOtpRequired && !parentOtpSent ? 'Choose who gets the code' : 'Enter the code'}
+                </Text>
                 <Text style={styles.sectionSub}>
-                    {otpHint ? `Our college emailed it to your ${otpHint}.` : 'Our college emailed it to the address on your college account.'}
+                    {parentOtpRequired && !parentOtpSent
+                        ? 'Your college account asks to send your login code to a parent or guardian contact.'
+                        : otpHint
+                            ? `Our college sent it to your ${otpHint}.`
+                            : 'Our college emailed it to the address on your college account.'}
                 </Text>
             </View>
 
-            <View style={styles.card}>
-                <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>VERIFICATION CODE</Text>
-                    <OtpField value={otp} onChange={(t) => { setOtp(t); setError(null); }} editable={!loading} />
+            {parentOtpRequired && (
+                <View style={[styles.card, { marginBottom: SPACING.md }]}>
+                    <Text style={styles.inputLabel}>SEND CODE TO</Text>
+                    <View style={styles.parentRow}>
+                        {PARENT_RECIPIENTS.map(({ key, label }) => {
+                            const selected = parentRecipient === key;
+                            return (
+                                <TouchableOpacity
+                                    key={key}
+                                    style={[styles.parentChip, selected && styles.parentChipActive]}
+                                    onPress={() => setParentRecipient(key)}
+                                    disabled={loading}
+                                    accessibilityRole="radio"
+                                    accessibilityState={{ selected }}
+                                    accessibilityLabel={`Send code to ${label}`}
+                                >
+                                    <Text style={[styles.parentChipText, selected && styles.parentChipTextActive]}>
+                                        {label}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                    <TouchableOpacity
+                        style={[styles.forgotButton, loading && styles.resendTextDisabled]}
+                        onPress={() => handleSendParentOtp(parentRecipient)}
+                        disabled={loading}
+                        accessibilityRole="button"
+                        accessibilityLabel="Send parent OTP"
+                    >
+                        <Text style={styles.forgotButtonText}>
+                            {parentOtpSent ? 'Send again' : `Send code to ${parentRecipient}`}
+                        </Text>
+                    </TouchableOpacity>
                 </View>
-            </View>
+            )}
+
+            {(!parentOtpRequired || parentOtpSent) && (
+                <View style={styles.card}>
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.inputLabel}>VERIFICATION CODE</Text>
+                        <OtpField value={otp} onChange={(t) => { setOtp(t); setError(null); }} editable={!loading} />
+                    </View>
+                </View>
+            )}
 
             <View style={styles.otpActionsRow}>
                 <TouchableOpacity
-                    onPress={() => { setStep(STEP_LOGIN); setOtp(''); setError(null); }}
+                    onPress={() => { setStep(STEP_LOGIN); setOtp(''); setError(null); setParentOtpRequired(false); setParentOtpSent(false); }}
                     accessibilityRole="button"
                     accessibilityLabel="Back to sign in"
                     style={styles.otpAction}
                 >
                     <Text style={styles.backLinkText}>Back to sign in</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                    onPress={handleResendOtp}
-                    disabled={resendCooldown > 0 || loading}
-                    accessibilityRole="button"
-                    accessibilityLabel="Send a new code"
-                    style={styles.otpAction}
-                >
-                    <Text style={[styles.resendText, (resendCooldown > 0 || loading) && styles.resendTextDisabled]}>
-                        {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
-                    </Text>
-                </TouchableOpacity>
+                {(!parentOtpRequired || parentOtpSent) && (
+                    <TouchableOpacity
+                        onPress={handleResendOtp}
+                        disabled={resendCooldown > 0 || loading}
+                        accessibilityRole="button"
+                        accessibilityLabel="Send a new code"
+                        style={styles.otpAction}
+                    >
+                        <Text style={[styles.resendText, (resendCooldown > 0 || loading) && styles.resendTextDisabled]}>
+                            {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend code'}
+                        </Text>
+                    </TouchableOpacity>
+                )}
             </View>
 
-            <Text style={styles.otpHelp}>Didn't get it? Check spam, then resend.</Text>
+            <Text style={styles.otpHelp}>Didn't get it? Check spam or junk mail, then resend.</Text>
         </View>
     );
 
@@ -803,6 +983,63 @@ const getStyles = () => StyleSheet.create({
     },
     resendTextDisabled: {
         color: COLORS.textMuted,
+    },
+    forgotToggle: {
+        alignSelf: 'flex-start',
+        paddingVertical: 4,
+    },
+    forgotToggleText: {
+        ...TYPOGRAPHY.labelSmall,
+        color: COLORS.primaryDark,
+    },
+    forgotBox: {
+        backgroundColor: COLORS.inputBackground,
+        borderRadius: BORDER_RADIUS.sm,
+        padding: SPACING.md,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+    },
+    forgotHint: {
+        ...TYPOGRAPHY.bodySmall,
+        color: COLORS.textSecondary,
+        marginBottom: SPACING.sm,
+    },
+    forgotButton: {
+        alignSelf: 'flex-start',
+        paddingHorizontal: SPACING.md,
+        paddingVertical: SPACING.sm,
+        borderRadius: BORDER_RADIUS.sm,
+        backgroundColor: COLORS.primaryLight,
+        borderWidth: 1,
+        borderColor: COLORS.primary,
+    },
+    forgotButtonText: {
+        ...TYPOGRAPHY.labelSmall,
+        color: COLORS.primaryDark,
+    },
+    parentRow: {
+        flexDirection: 'row',
+        gap: SPACING.sm,
+    },
+    parentChip: {
+        flex: 1,
+        paddingVertical: SPACING.sm,
+        borderRadius: BORDER_RADIUS.sm,
+        backgroundColor: COLORS.inputBackground,
+        borderWidth: 1,
+        borderColor: COLORS.border,
+        alignItems: 'center',
+    },
+    parentChipActive: {
+        borderColor: COLORS.primary,
+        backgroundColor: COLORS.primaryLight,
+    },
+    parentChipText: {
+        ...TYPOGRAPHY.labelSmall,
+        color: COLORS.textSecondary,
+    },
+    parentChipTextActive: {
+        color: COLORS.primaryDark,
     },
 
     // Theme grid (final onboarding step)

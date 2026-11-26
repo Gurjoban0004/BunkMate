@@ -103,12 +103,15 @@ export function useErpAutoSync(state, dispatch) {
         if (fromForeground && now - lastForegroundSyncRef.current < FOREGROUND_THROTTLE_MS) return;
         if (!force && now - lastSyncTimeRef.current < MIN_SYNC_INTERVAL_MS) return;
 
-        let token = await getErpToken();
+        const [tokenInitial, persistentToken] = await Promise.all([
+            getErpToken(),
+            getErpPersistentToken(),
+        ]);
+        let token = tokenInitial;
         if (!token) {
             dispatch({ type: 'UPDATE_SETTINGS', payload: { erpConnected: false } });
             return;
         }
-        const persistentToken = await getErpPersistentToken();
 
         isSyncingRef.current = true;
         if (fromForeground) lastForegroundSyncRef.current = now;
@@ -148,6 +151,9 @@ export function useErpAutoSync(state, dispatch) {
             const attendanceResult = await trackEndpoint(endpoints, 'attendance',
                 () => erpFetchAttendance(token, persistentToken));
             if (attendanceResult.token) token = attendanceResult.token;
+            if (typeof attendanceResult.isAdmin === 'boolean') {
+                dispatch({ type: 'UPDATE_SETTINGS', payload: { isAdmin: attendanceResult.isAdmin } });
+            }
 
             if (attendanceResult.sessionExpired) {
                 sessionEvent = await handleSessionExpired(attendanceResult);
@@ -369,6 +375,16 @@ export function useErpAutoSync(state, dispatch) {
             logAttendanceSnapshot(currentState.userId, currentState.erpRollNumber, attendanceSnapshot);
         }
     }, [dispatch, setSyncStatus, handleSessionExpired]);
+
+    // Auto-sync once connectivity returns after being offline.
+    const prevOnlineRef = useRef(state.isOnline);
+    useEffect(() => {
+        const wasOffline = prevOnlineRef.current === false;
+        prevOnlineRef.current = state.isOnline;
+        if (wasOffline && state.isOnline !== false) {
+            triggerSync(false, true);
+        }
+    }, [state.isOnline, triggerSync]);
 
     // ── Periodic + foreground ────────────────────────────────────
     useEffect(() => {

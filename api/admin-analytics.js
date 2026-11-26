@@ -121,59 +121,109 @@ async function setCache(key, data) {
 }
 
 // ── Bounded reads ────────────────────────────────────────────────────
-const allUsers     = () => adminDb.collection('users').limit(MAX_USERS).get();
-const allSemesters = () => adminDb.collectionGroup('semesters').limit(MAX_SEMESTERS).get();
+const withSelect = (query, ...fields) => (typeof query?.select === 'function' ? query.select(...fields) : query);
+const allUsers = () => withSelect(
+    adminDb.collection('users'),
+    'erpRollNumber', 'studentName', 'studentPhoto', 'appVersion', 'platform', 'version', 'lastActive', 'createdAt', 'setupComplete',
+).limit(MAX_USERS).get();
+const allSemesters = (includeRecords = false) => withSelect(
+    adminDb.collectionGroup('semesters'),
+    ...(includeRecords
+        ? ['_lastModified', '_deleted', 'subjects', 'settings', 'userName', 'latestErpDate', 'setupComplete', 'attendanceRecords']
+        : ['_lastModified', '_deleted', 'subjects', 'settings', 'userName', 'latestErpDate', 'setupComplete']),
+).limit(MAX_SEMESTERS).get();
 
-async function recentSyncs(sinceMs) {
+/** Read both client-reported (`telemetry/{uid}/syncs`) and server-recorded (`admin/activity/syncs`) sync events. */
+async function recentSyncs(sinceMs, ctx = null) {
+    if (ctx && ctx._syncsAll && sinceMs >= ctx._syncsSince) return ctx._syncsAll;
     const since = Timestamp.fromMillis(sinceMs);
-    try {
-        return await adminDb.collectionGroup('syncs').where('timestamp', '>=', since).limit(MAX_SYNCS).get();
-    } catch (err) {
-        console.warn('[ANALYTICS] syncs timestamp index missing — bounded fallback scan:', err.message);
-        return await adminDb.collectionGroup('syncs').limit(MAX_SYNCS).get();
-    }
+    const work = (async () => {
+        const clientPromise = (async () => {
+            try {
+                return await adminDb.collectionGroup('syncs').where('timestamp', '>=', since).limit(MAX_SYNCS).get();
+            } catch (err) {
+                console.warn('[ANALYTICS] syncs timestamp index missing — bounded fallback scan:', err.message);
+                return await adminDb.collectionGroup('syncs').limit(MAX_SYNCS).get();
+            }
+        })();
+        const serverPromise = (async () => {
+            try {
+                return await adminDb.collection('admin/activity/syncs').where('at', '>=', sinceMs).limit(MAX_SYNCS).get();
+            } catch {
+                return { docs: [] };
+            }
+        })();
+        const [clientSnap, serverSnap] = await Promise.all([clientPromise, serverPromise]);
+        const docs = [...(clientSnap?.docs || []), ...(serverSnap?.docs || [])];
+        return {
+            docs,
+            size: docs.length,
+            forEach: (fn) => docs.forEach(fn),
+        };
+    })();
+    if (ctx) { ctx._syncsAll = work; ctx._syncsSince = sinceMs; }
+    return work;
 }
 
-const syncMillis = (data) => millis(data && data.timestamp);
-const ownerOf = (docSnap) => docSnap.ref.path.split('/')[1] || null;
+const syncMillis = (data) => {
+    if (Number.isFinite(data?.at)) return data.at;
+    return millis(data && data.timestamp);
+};
+const ownerOf = (docSnap) => {
+    const p = String(docSnap?.ref?.path || '');
+    if (p.startsWith('telemetry/')) return p.split('/')[1] || null;
+    const data = typeof docSnap?.data === 'function' ? docSnap.data() : null;
+    return data?.rollNumber || null;
+};
 
 /**
  * Users split into real students and legacy docs, plus each student's
  * current-semester summary. One users read + one semesters read, joined here.
- *
- * The document id is the roll number: api/auth-token only ever creates a user
- * doc from a sealed ERP session, so every id is one the college vouched for.
- * erpRollNumber is still honoured because it is what the older PRES-XXXXXXX
- * documents carry — anything with neither is a leftover from the login-code
- * era and lands in `unfinished`, which is what the purge action clears.
+ * Set `includeAttendanceRecords: true` only for metrics that inspect daily marks
+ * (`bunkCulture`) — skipping it shrinks payload size and memory ~90%.
  */
-async function loadPeople() {
-    const [usersSnap, semestersSnap] = await Promise.all([allUsers(), allSemesters()]);
+async function loadPeople({ includeAttendanceRecords = false } = {}, ctx = null) {
+    if (ctx) {
+        if (includeAttendanceRecords && ctx._peopleWithRecords) return ctx._peopleWithRecords;
+        if (!includeAttendanceRecords && (ctx._peopleNoRecords || ctx._peopleWithRecords)) {
+            return ctx._peopleWithRecords || ctx._peopleNoRecords;
+        }
+    }
 
-    const students = new Map();   // userId → { doc data }
-    const unfinished = [];
-    usersSnap.forEach((d) => {
-        const data = d.data() || {};
-        const roll = isRealRoll(d.id) ? d.id : (isRealRoll(data.erpRollNumber) ? String(data.erpRollNumber).trim() : null);
-        if (roll) students.set(d.id, { id: d.id, erpRollNumber: roll, ...data });
-        else unfinished.push({ id: d.id, lastActive: finiteMillis(data.lastActive) || finiteMillis(data.createdAt) });
-    });
+    const work = (async () => {
+        const [usersSnap, semestersSnap] = await Promise.all([allUsers(), allSemesters(includeAttendanceRecords)]);
 
-    // Newest semester doc per student (by _lastModified), plus a count.
-    const semesters = new Map(); // userId → { count, latest }
-    semestersSnap.forEach((semDoc) => {
-        const userId = semDoc.ref.parent.parent?.id;
-        if (!userId || !students.has(userId)) return;
-        const data = semDoc.data() || {};
-        if (data._deleted) return;
-        const entry = semesters.get(userId) || { count: 0, latest: null, latestAt: 0 };
-        entry.count++;
-        const at = finiteMillis(data._lastModified) || 0;
-        if (!entry.latest || at >= entry.latestAt) { entry.latest = data; entry.latestAt = at; }
-        semesters.set(userId, entry);
-    });
+        const students = new Map();   // userId → { doc data }
+        const unfinished = [];
+        usersSnap.forEach((d) => {
+            const data = d.data() || {};
+            const roll = isRealRoll(d.id) ? d.id : (isRealRoll(data.erpRollNumber) ? String(data.erpRollNumber).trim() : null);
+            if (roll) students.set(d.id, { id: d.id, erpRollNumber: roll, ...data });
+            else unfinished.push({ id: d.id, lastActive: finiteMillis(data.lastActive) || finiteMillis(data.createdAt) });
+        });
 
-    return { students, unfinished, semesters };
+        // Newest semester doc per student (by _lastModified), plus a count.
+        const semesters = new Map(); // userId → { count, latest }
+        semestersSnap.forEach((semDoc) => {
+            const userId = semDoc.ref.parent.parent?.id;
+            if (!userId || !students.has(userId)) return;
+            const data = semDoc.data() || {};
+            if (data._deleted) return;
+            const entry = semesters.get(userId) || { count: 0, latest: null, latestAt: 0 };
+            entry.count++;
+            const at = finiteMillis(data._lastModified) || 0;
+            if (!entry.latest || at >= entry.latestAt) { entry.latest = data; entry.latestAt = at; }
+            semesters.set(userId, entry);
+        });
+
+        return { students, unfinished, semesters };
+    })();
+
+    if (ctx) {
+        if (includeAttendanceRecords) ctx._peopleWithRecords = work;
+        else ctx._peopleNoRecords = work;
+    }
+    return work;
 }
 
 /** Per-student attendance summary from their latest semester document. */
@@ -397,9 +447,9 @@ async function computeLoginEvents() {
 // ── Metrics ──────────────────────────────────────────────────────────
 
 /** Attendance and sync health across students — what their phones wrote. */
-async function computeOverview() {
+async function computeOverview(_params, ctx = null) {
     const now = Date.now();
-    const { students, unfinished, semesters } = await loadPeople();
+    const { students, unfinished, semesters } = await loadPeople({}, ctx);
 
     let withNumbers = 0, pctSum = 0, belowGoalStudents = 0, connected = 0;
     students.forEach((u, id) => {
@@ -414,14 +464,14 @@ async function computeOverview() {
         }
     });
 
-    const syncsSnap = await recentSyncs(now - 7 * DAY);
+    const syncsSnap = await recentSyncs(now - 7 * DAY, ctx);
     let syncs24h = 0, ok24h = 0, attempts24h = 0, otp7d = 0, login7d = 0;
     syncsSnap.forEach((d) => {
         const data = d.data();
         const ts = syncMillis(data);
         if (ts < now - 7 * DAY) return;
         const userId = ownerOf(d);
-        if (!userId || !students.has(userId)) return;
+        if (!userId || (!students.has(userId) && !isRealRoll(data?.rollNumber))) return;
         if (now - ts <= DAY) {
             syncs24h++;
             (data.endpoints || []).forEach((ep) => { if (!ep) return; attempts24h++; if (ep.status === 'ok') ok24h++; });
@@ -452,8 +502,8 @@ async function computeOverview() {
  * whose phone never completed a Firebase sign-in used to be invisible here;
  * now they are listed with `inCloud: false` and no attendance figures.
  */
-async function computeUserRoster() {
-    const [{ students, unfinished, semesters }, ledger] = await Promise.all([loadPeople(), loadLedger()]);
+async function computeUserRoster(_params, ctx = null) {
+    const [{ students, unfinished, semesters }, ledger] = await Promise.all([loadPeople({}, ctx), loadLedger()]);
     const now = Date.now();
     const byRoll = new Map();
 
@@ -595,9 +645,9 @@ async function computeStudent({ roll } = {}) {
     };
 }
 
-async function computeSessionEvents() {
+async function computeSessionEvents(_params, ctx = null) {
     const cutoff = Date.now() - 7 * DAY;
-    const [{ students }, syncsSnap] = await Promise.all([loadPeople(), recentSyncs(cutoff)]);
+    const [{ students }, syncsSnap] = await Promise.all([loadPeople({}, ctx), recentSyncs(cutoff, ctx)]);
     const byReason = {};
     const byType = { needsOtp: 0, needsLogin: 0 };
     const recent = [];
@@ -625,8 +675,8 @@ async function computeSessionEvents() {
     return { total: recent.length, affectedStudents: affected.size, byType, byReason, recent: recent.slice(0, 40) };
 }
 
-async function computeSubjectDifficulty() {
-    const { students, semesters } = await loadPeople();
+async function computeSubjectDifficulty(_params, ctx = null) {
+    const { students, semesters } = await loadPeople({}, ctx);
     const subjectMap = {};
     semesters.forEach((sem, userId) => {
         if (!students.has(userId)) return;
@@ -654,8 +704,8 @@ async function computeSubjectDifficulty() {
         .sort((a, b) => b.bunkRate - a.bunkRate);
 }
 
-async function computeBunkCulture() {
-    const { students, semesters } = await loadPeople();
+async function computeBunkCulture(_params, ctx = null) {
+    const { students, semesters } = await loadPeople({ includeAttendanceRecords: true }, ctx);
     const DAY_MAP = { 1: 'Monday', 2: 'Tuesday', 3: 'Wednesday', 4: 'Thursday', 5: 'Friday', 6: 'Saturday' };
     const dayStats = Object.fromEntries(Object.values(DAY_MAP).map((d) => [d, { present: 0, absent: 0 }]));
 
@@ -687,8 +737,8 @@ async function computeBunkCulture() {
     });
 }
 
-async function computeBatchDistribution() {
-    const { users } = await computeUserRoster();
+async function computeBatchDistribution(_params, ctx = null) {
+    const { users } = await computeUserRoster({}, ctx);
     const batches = {};
     users.forEach((u) => { batches[u.batchGroup] = (batches[u.batchGroup] || 0) + 1; });
     const total = users.length;
@@ -697,9 +747,9 @@ async function computeBatchDistribution() {
         .sort((a, b) => b.count - a.count);
 }
 
-async function computeEndpointHealth() {
+async function computeEndpointHealth(_params, ctx = null) {
     const cutoff = Date.now() - DAY;
-    const syncsSnap = await recentSyncs(cutoff);
+    const syncsSnap = await recentSyncs(cutoff, ctx);
     const stats = {};
     syncsSnap.forEach((d) => {
         const data = d.data();
@@ -718,12 +768,12 @@ async function computeEndpointHealth() {
         .sort((a, b) => a.successRate - b.successRate);
 }
 
-async function computeDowntime() {
+async function computeDowntime(_params, ctx = null) {
     const WINDOW_MS = 60 * 60 * 1000;
     const MIN_ATTEMPTS = 3;
     const FAIL_RATE = 0.5;
     const cutoff = Date.now() - WINDOW_MS;
-    const syncsSnap = await recentSyncs(cutoff);
+    const syncsSnap = await recentSyncs(cutoff, ctx);
     const stats = {};
     syncsSnap.forEach((d) => {
         const data = d.data();
@@ -754,13 +804,8 @@ async function computeDowntime() {
         .sort((a, b) => b.failRate - a.failRate);
 }
 
-async function computeParserFailures() {
-    let syncsSnap;
-    try {
-        syncsSnap = await adminDb.collectionGroup('syncs').orderBy('timestamp', 'desc').limit(200).get();
-    } catch {
-        syncsSnap = await recentSyncs(Date.now() - 7 * DAY);
-    }
+async function computeParserFailures(_params, ctx = null) {
+    const syncsSnap = await recentSyncs(Date.now() - 7 * DAY, ctx);
     const failures = [];
     syncsSnap.forEach((d) => {
         const data = d.data();
@@ -818,6 +863,43 @@ module.exports = async function handler(req, res) {
     if (!rollNumber || !isAdminRoll(rollNumber)) return res.status(403).json({ error: 'Unauthorized' });
 
     if (await tooManyAttempts(res, 'admin-analytics-ip', getClientIp(req), IP_POLICY)) return;
+
+    if (metric === 'bundle') {
+        const rawList = Array.isArray(body.metrics) ? body.metrics : [];
+        const unique = [...new Set(rawList.filter((m) => Object.prototype.hasOwnProperty.call(METRIC_HANDLERS, m) && m !== 'student'))].slice(0, 8);
+        if (unique.length === 0) return res.status(400).json({ error: 'metrics array is required for bundle' });
+
+        // Warm memoized shared scans across the whole bundle using the widest window
+        // any metric in the bundle needs so concurrent calls share one Firestore read.
+        const ctx = {};
+        if (unique.includes('bunkCulture')) loadPeople({ includeAttendanceRecords: true }, ctx).catch(() => {});
+        const now = Date.now();
+        if (unique.some((m) => m === 'parserFailures' || m === 'overview' || m === 'sessionEvents')) {
+            recentSyncs(now - 7 * DAY, ctx).catch(() => {});
+        } else if (unique.includes('endpointHealth')) {
+            recentSyncs(now - DAY, ctx).catch(() => {});
+        } else if (unique.includes('downtime')) {
+            recentSyncs(now - HOUR, ctx).catch(() => {});
+        }
+
+        try {
+            const entries = await Promise.all(unique.map(async (m) => {
+                const { params, key, error: pErr } = metricParams(m, body);
+                if (pErr) return [m, { error: pErr }];
+                if (!forceRefresh) {
+                    const cached = await getCached(key, m);
+                    if (cached) return [m, { data: cached.data, cached: true, cachedAt: cached.cachedAt }];
+                }
+                const data = await METRIC_HANDLERS[m](params, ctx);
+                await setCache(key, data);
+                return [m, { data, cached: false, cachedAt: Date.now() }];
+            }));
+            return res.json({ results: Object.fromEntries(entries) });
+        } catch (err) {
+            console.error('Analytics bundle computation failed:', err);
+            return res.status(500).json({ error: `Failed to compute bundle: ${err.message}` });
+        }
+    }
 
     if (!metric || !Object.prototype.hasOwnProperty.call(METRIC_HANDLERS, metric)) {
         return res.status(400).json({ error: `Unknown metric: ${metric}. Valid: ${Object.keys(METRIC_HANDLERS).join(', ')}` });

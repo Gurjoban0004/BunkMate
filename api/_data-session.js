@@ -19,6 +19,7 @@
 const {
     decryptSession,
     decryptPersistent,
+    mintSessionToken,
     isSessionStale,
     checkSessionAlive,
     cleanString,
@@ -26,8 +27,17 @@ const {
     getClientIp,
 } = require('./_session-utils');
 const { blockIfRevoked } = require('./_revocation');
-const { tooManyAttempts } = require('./_rate-limit');
-const { touchActive, clientMeta } = require('./_activity');
+const rateLimit = require('./_rate-limit');
+const activity = require('./_activity');
+const touchActive = activity.touchActive || (() => Promise.resolve());
+const recordEndpointEvent = activity.recordEndpointEvent || (() => Promise.resolve());
+const clientMeta = activity.clientMeta || (() => ({}));
+
+const checkRateLimit = (res, scope, key, policy) => (
+    typeof rateLimit.tooManyAttemptsMemory === 'function'
+        ? rateLimit.tooManyAttemptsMemory(res, scope, key, policy)
+        : rateLimit.tooManyAttempts(res, scope, key, policy)
+);
 
 // A phone syncs three endpoints every three minutes plus a few manual pulls;
 // 150 per ten minutes is far above any real use and stops a leaked token from
@@ -57,9 +67,25 @@ function persistentState(persistentToken) {
 }
 
 /** Answer for a session that cannot be used, based on what the app still holds. */
-function answerForDeadSession(res, persistentToken, reason) {
+function answerForDeadSession(res, persistentToken, reason, rollNumber = null) {
     const state = persistentState(persistentToken);
-    if (state === 'ok') return needsReconnect(res, reason);
+    if (state === 'ok') {
+        recordEndpointEvent({
+            rollNumber,
+            endpoint: 'session',
+            ok: false,
+            error: reason,
+            sessionEvent: { type: 'needsOtp', reason: reason || 'expired' },
+        });
+        return needsReconnect(res, reason);
+    }
+    recordEndpointEvent({
+        rollNumber,
+        endpoint: 'session',
+        ok: false,
+        error: reason,
+        sessionEvent: { type: 'needsLogin', reason: state === 'expired' ? 'expired' : 'no_persistent' },
+    });
     if (state === 'expired') {
         res.status(200).json({ sessionExpired: true, needsLogin: true });
         return null;
@@ -92,7 +118,7 @@ async function openSession(req, res) {
     }
 
     if (await blockIfRevoked(res, session.rollNumber)) return null;
-    if (await tooManyAttempts(res, 'data-session', ticketFingerprint(token), SESSION_POLICY)) return null;
+    if (await checkRateLimit(res, 'data-session', ticketFingerprint(token), SESSION_POLICY)) return null;
 
     // Liveness heartbeat. Every data endpoint opens its session here, and the
     // app syncs every three minutes while it is in the foreground, so this is
@@ -113,10 +139,15 @@ async function openSession(req, res) {
  *          null → a response was already sent
  */
 async function fetchWithLiveSession(res, session, persistentToken, fetchData, isDead) {
-    if (isSessionStale(session)) return answerForDeadSession(res, persistentToken, 'stale');
+    if (isSessionStale(session)) return answerForDeadSession(res, persistentToken, 'stale', session?.rollNumber);
 
     const result = await fetchData(session);
-    if (!isDead(result)) return { session, result, refreshedToken: null };
+    if (!isDead(result)) {
+        const refreshedToken = (session._cookiesRefreshed || session._photoSyncedNow)
+            ? mintSessionToken(session, { username: session.rollNumber })
+            : null;
+        return { session, result, refreshedToken };
+    }
 
     // The dead-session heuristics false-positive on partial pages. Only the
     // college's own probe, saying "dead" twice in a row, counts.
@@ -126,7 +157,7 @@ async function fetchWithLiveSession(res, session, persistentToken, fetchData, is
     const second = await checkSessionAlive(session);
     if (second !== false) return { transient: true };
 
-    return answerForDeadSession(res, persistentToken, 'dead');
+    return answerForDeadSession(res, persistentToken, 'dead', session?.rollNumber);
 }
 
 module.exports = { openSession, fetchWithLiveSession, persistentState };

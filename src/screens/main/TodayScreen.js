@@ -9,6 +9,7 @@ import { getTodayClasses, getCurrentClassIndex } from '../../utils/attendance';
 import { getTodayKey, getTodayDayName, parseTimeToMinutes } from '../../utils/dateHelpers';
 import { getDayStatus } from '../../utils/planner.js';
 import { shortSubjectName } from '../../utils/subjectName';
+import { formatSyncFreshness } from '../../utils/syncStatus';
 
 import TodayScheduleBar from '../../components/today/TodayScheduleBar';
 import SectionHeader from '../../components/today/SectionHeader';
@@ -29,8 +30,10 @@ import { showAlert } from '../../utils/alert';
 
 const TodayScreen = ({ navigation }) => {
     const styles = getStyles();
-    const { state, dispatch, triggerErpSync, isErpSyncing } = useApp();
-    const [refreshing, setRefreshing] = useState(false);
+    const {
+        state, dispatch, triggerErpSync, isErpSyncing, erpLastGlobalSyncAt, erpChangedSubjectIds,
+    } = useApp();
+    const [manualRefreshing, setManualRefreshing] = useState(false);
     const [currentTime, setCurrentTime] = useState(() => (state.devDate ? new Date(state.devDate) : new Date()));
 
     useEffect(() => {
@@ -75,10 +78,14 @@ const TodayScreen = ({ navigation }) => {
         return null;
     }, [todayClasses, currentTime]);
 
-    const onRefresh = useCallback(() => {
-        setRefreshing(true);
-        if (state.settings?.erpConnected && triggerErpSync) triggerErpSync(true);
-        setTimeout(() => setRefreshing(false), 800);
+    const onRefresh = useCallback(async () => {
+        if (!state.settings?.erpConnected || !triggerErpSync) return;
+        setManualRefreshing(true);
+        try {
+            await triggerErpSync(true);
+        } finally {
+            setManualRefreshing(false);
+        }
     }, [state.settings?.erpConnected, triggerErpSync]);
 
     const handleDismissWelcomeCard = useCallback(() => {
@@ -116,9 +123,14 @@ const TodayScreen = ({ navigation }) => {
         return { now: null, upcoming: upcomingList, done: doneList };
     }, [todayClasses, currentClassIndex, currentTime]);
 
-    const statusLine = isErpSyncing
-        ? 'Syncing with our college…'
-        : state.isOnline === false ? 'Offline — showing what you had' : null;
+    const statusLine = state.settings?.erpConnected
+        ? formatSyncFreshness({
+            lastSyncAt: erpLastGlobalSyncAt || state.settings?.lastErpSync,
+            isSyncing: isErpSyncing,
+            isOnline: state.isOnline,
+            changedCount: erpChangedSubjectIds?.length || 0,
+        })
+        : (state.isOnline === false ? 'Offline — showing saved copy' : null);
 
     return (
         <SafeAreaView style={styles.container} edges={{ top: 'off', bottom: 'off', left: 'additive', right: 'additive' }}>
@@ -126,7 +138,7 @@ const TodayScreen = ({ navigation }) => {
                 style={styles.scrollView}
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
+                refreshControl={<RefreshControl refreshing={manualRefreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
             >
                 <PaperHeader
                     greeting={salutation}

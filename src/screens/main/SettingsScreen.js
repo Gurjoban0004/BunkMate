@@ -32,6 +32,13 @@ const SettingsScreen = ({ navigation }) => {
     const [editingName, setEditingName] = useState(false);
     const [tempName, setTempName] = useState(state.userName || '');
     const [webReminderEnabled, setWebReminderEnabled] = useState(false);
+    const rematchPendingRef = React.useRef(false);
+
+    useEffect(() => {
+        if (!rematchPendingRef.current) return;
+        rematchPendingRef.current = false;
+        triggerErpSync(true);
+    }, [state.subjects, triggerErpSync]);
 
     useEffect(() => {
         if (Platform.OS === 'web') isWebPushEnabled().then(setWebReminderEnabled);
@@ -287,9 +294,9 @@ const SettingsScreen = ({ navigation }) => {
                                                 {
                                                     text: 'Refresh',
                                                     onPress: () => {
+                                                        rematchPendingRef.current = true;
                                                         const cleared = state.subjects.map(s => ({ ...s, erpSubjectId: null }));
                                                         dispatch({ type: 'SET_SUBJECTS', payload: cleared });
-                                                        setTimeout(() => triggerErpSync(true), 300);
                                                     }
                                                 }
                                             ]

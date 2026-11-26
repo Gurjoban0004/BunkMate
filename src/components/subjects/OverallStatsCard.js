@@ -9,7 +9,7 @@ const formatDay = (dateKey) => {
     return new Date(y, m - 1, d, 12).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-const OverallStatsCard = ({ stats, threshold, updatedThrough }) => {
+const OverallStatsCard = ({ stats, threshold, updatedThrough, syncFreshness }) => {
     const styles = getStyles();
     const { attended, total, percentage, dangerCount, edgeCount, safeCount } = stats;
     const numericPercentage = parseFloat(percentage);
@@ -56,8 +56,10 @@ const OverallStatsCard = ({ stats, threshold, updatedThrough }) => {
                 <Text style={styles.countsText}>{counts.join('  ·  ')}</Text>
             )}
 
-            {updatedThrough && (
-                <Text style={styles.updatedText}>Our college has updated through {formatDay(updatedThrough)}.</Text>
+            {(updatedThrough || syncFreshness) && (
+                <Text style={styles.updatedText}>
+                    {[updatedThrough ? `Updated through ${formatDay(updatedThrough)}` : null, syncFreshness].filter(Boolean).join(' · ')}
+                </Text>
             )}
         </View>
     );

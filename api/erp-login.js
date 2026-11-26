@@ -24,6 +24,7 @@ const {
     sealOtpTicket,
     resolveDeviceId,
     cleanString,
+    normalizeUsername,
     getClientIp,
     ERP_BASE,
 } = require('./_session-utils');
@@ -48,7 +49,7 @@ module.exports = async function handler(req, res) {
     if (req.method !== 'POST')    return res.status(405).json({ error: 'Method not allowed' });
 
     const body = req.body || {};
-    const username = cleanString(body.username, 64);
+    const username = normalizeUsername(body.username, 64);
     const password = typeof body.password === 'string' && body.password.length <= 128 ? body.password : '';
 
     if (!username || !password) {
@@ -97,30 +98,56 @@ module.exports = async function handler(req, res) {
             });
         }
 
+        const otpHint = result.otpHint || '';
+        const parentOtp = otpHint.toLowerCase().includes('generatesendparent');
         await recordLogin({ ...meta, outcome: 'otp-sent' });
         return res.status(200).json({
             success:    true,
             needsOtp:   true,
-            authUserId: sealOtpTicket(result.authUserId, username, { password, deviceId }),
+            parentOtp,
+            authUserId: sealOtpTicket(result.authUserId, username, {
+                password,
+                deviceId,
+                authRoleId: result.authRoleId || '4',
+            }),
             // The college's own masked destination, so the student knows where to look.
-            otpHint:    result.otpHint || '',
-            message:    'OTP sent to your registered mobile/email',
+            otpHint:    parentOtp ? '' : otpHint,
+            message:    parentOtp
+                ? 'Choose Parent/Guardian below to receive your login code.'
+                : 'OTP sent to your registered mobile/email',
         });
 
     } catch (err) {
-        if (err.code === 'ERP_REJECTED') {
-            // Log what the ERP actually said — never the username or password.
-            console.error('[LOGIN-REJECTED]', JSON.stringify({ erpMessage: err.message, ...(err.erpShape || {}) }));
-            await recordLogin({ ...meta, outcome: 'rejected' });
-            return res.status(401).json({
-                error: 'Invalid credentials',
-                message: err.message || 'Username or password is incorrect',
+        const LOGIN_ERRORS = {
+            ERP_VALIDATION:        { http: 400, error: 'Validation error',           code: 'VALIDATION_ERROR',    outcome: 'rejected', fallback: 'Please check your login details and try again.' },
+            ERP_CONTACT_MISSING:   { http: 422, error: 'Contact info missing',       code: 'CONTACT_MISSING',     outcome: 'rejected', fallback: 'No mobile number or email is linked in Chalkpad. Contact your institute admin.' },
+            ERP_EMAIL_MISSING:     { http: 422, error: 'Email missing',              code: 'EMAIL_MISSING',       outcome: 'rejected', fallback: 'No email address is linked in Chalkpad. Contact your institute admin.' },
+            ERP_INACTIVE:          { http: 403, error: 'Account inactive',           code: 'ACCOUNT_INACTIVE',    outcome: 'rejected', fallback: 'Your Chalkpad account is currently inactive. Please contact your institute admin.' },
+            ERP_REJECTED:          { http: 401, error: 'Invalid credentials',        code: 'INVALID_CREDENTIALS', outcome: 'rejected', fallback: 'Username or password is incorrect' },
+            ERP_TIMEOUT:           { http: 504, error: 'Portal timeout',             code: 'PORTAL_TIMEOUT',      outcome: 'error',    fallback: 'Our college portal took too long to respond. Please try again.' },
+            ERP_PORTAL_UNEXPECTED: { http: 502, error: 'Unexpected portal response', code: 'PORTAL_UNEXPECTED',   outcome: 'error',    fallback: 'The college portal returned a temporary web page. Please try again in a moment.' },
+        };
+        const mapped = LOGIN_ERRORS[err.code];
+        const errorCode = mapped?.code || err.code || 'PORTAL_UNREACHABLE';
+        const outcome = mapped?.outcome || 'error';
+
+        console.error('[LOGIN-FAIL]', JSON.stringify({
+            code: errorCode,
+            erpMessage: err.message,
+            ...(err.erpShape || {}),
+        }));
+        await recordLogin({ ...meta, outcome, errorCode, errorStage: 'login' });
+
+        if (mapped) {
+            return res.status(mapped.http).json({
+                error:   mapped.error,
+                code:    mapped.code,
+                message: err.message || mapped.fallback,
             });
         }
-        console.error('ERP login error:', err.message);
-        await recordLogin({ ...meta, outcome: 'error' });
         return res.status(502).json({
             error:   'Connection failed',
+            code:    errorCode,
             message: 'Could not reach the college portal. Please try again.',
         });
     }

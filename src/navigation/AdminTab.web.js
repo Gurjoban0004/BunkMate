@@ -9,5 +9,12 @@ import React from 'react';
 export const ADMIN_AVAILABLE = true;
 
 // Still lazy: the panel and its charts are dead weight for the students who
-// make up every visitor except one.
+// make up every visitor except one. Admins trigger preloadAdminPanel on startup.
 export const AdminScreen = React.lazy(() => import('../screens/main/AdminScreen'));
+
+export function preloadAdminPanel() {
+    import('../screens/main/AdminScreen').catch(() => {});
+    import('../services/adminApi')
+        .then((mod) => mod.preloadAdminMetrics?.())
+        .catch(() => {});
+}

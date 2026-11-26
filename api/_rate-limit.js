@@ -83,4 +83,30 @@ async function tooManyAttempts(res, scope, key, policy) {
     return true;
 }
 
-module.exports = { allowAttempt, tooManyAttempts };
+// Per-instance in-memory limiter for high-frequency data syncs where paying a
+// Firestore transaction per request would bottleneck cold-start latency.
+const MEM_BUCKETS = new Map();
+const MAX_MEM_ENTRIES = 5000;
+
+function allowAttemptMemory(scope, key, { max, windowMs }) {
+    const id = `${scope}:${key}`;
+    const now = Date.now();
+    const entry = MEM_BUCKETS.get(id);
+    if (!entry || now - entry.windowStart > windowMs) {
+        if (MEM_BUCKETS.size >= MAX_MEM_ENTRIES) MEM_BUCKETS.clear();
+        MEM_BUCKETS.set(id, { windowStart: now, count: 1 });
+        return true;
+    }
+    if (entry.count >= max) return false;
+    entry.count += 1;
+    return true;
+}
+
+function tooManyAttemptsMemory(res, scope, key, policy) {
+    if (allowAttemptMemory(scope, key, policy)) return false;
+    res.setHeader('Retry-After', String(Math.ceil(policy.windowMs / 1000)));
+    res.status(429).json({ error: 'Too many attempts. Please try again in a few minutes.' });
+    return true;
+}
+
+module.exports = { allowAttempt, tooManyAttempts, allowAttemptMemory, tooManyAttemptsMemory };

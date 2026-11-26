@@ -76,12 +76,85 @@ export const unrevokeUser = async (rollNumber, targetRollNumber) => {
     return adminApiCall('/api/admin', { rollNumber, action: 'unrevokeUser', payload: { targetRollNumber } });
 };
 
-// ─── ANALYTICS (computed server-side) ───────────────────────────
+// ─── ANALYTICS (computed server-side, with client-side memory cache & preloading)
 
-async function metric(name, params, forceRefresh = false) {
-    const result = await adminApiCall('/api/admin-analytics', { metric: name, ...params, forceRefresh });
-    return result.data;
+const CLIENT_TTL_MS = { live: 15 * 1000, default: 60 * 1000 };
+const metricCache = new Map();    // cacheKey -> { data, cachedAt }
+const inflightCache = new Map();  // cacheKey -> Promise<any>
+let lastPreloadAt = 0;
+
+function cacheKeyOf(name, params = {}) {
+    return `${name}:${params.day || ''}:${params.roll || ''}`;
 }
+
+async function metric(name, params = {}, forceRefresh = false) {
+    const key = cacheKeyOf(name, params);
+    const ttl = CLIENT_TTL_MS[name] || CLIENT_TTL_MS.default;
+    const hit = metricCache.get(key);
+    if (!forceRefresh && hit && (Date.now() - hit.cachedAt) < ttl) {
+        return hit.data;
+    }
+    if (!forceRefresh && inflightCache.has(key)) {
+        return inflightCache.get(key);
+    }
+
+    const req = adminApiCall('/api/admin-analytics', { metric: name, ...params, forceRefresh })
+        .then((result) => {
+            metricCache.set(key, { data: result.data, cachedAt: Date.now() });
+            return result.data;
+        })
+        .finally(() => {
+            if (inflightCache.get(key) === req) inflightCache.delete(key);
+        });
+
+    inflightCache.set(key, req);
+    return req;
+}
+
+/**
+ * Fetch a bundle of metrics in one serverless invocation (sharing one Firestore
+ * people/syncs scan server-side) and hydrate the client cache for instant tab switches.
+ */
+export const fetchMetricsBundle = async (metrics, { day = null, forceRefresh = false } = {}) => {
+    const req = adminApiCall('/api/admin-analytics', {
+        metric: 'bundle',
+        metrics,
+        ...(day ? { day } : {}),
+        forceRefresh,
+    });
+    metrics.forEach((m) => {
+        const key = cacheKeyOf(m, day && m === 'daily' ? { day } : {});
+        if (!forceRefresh && !inflightCache.has(key)) {
+            inflightCache.set(
+                key,
+                req.then((res) => res.results?.[m]?.data)
+                    .finally(() => inflightCache.delete(key)),
+            );
+        }
+    });
+    const res = await req;
+    const now = Date.now();
+    Object.entries(res.results || {}).forEach(([name, entry]) => {
+        if (entry && entry.data !== undefined) {
+            const key = cacheKeyOf(name, day && name === 'daily' ? { day } : {});
+            metricCache.set(key, { data: entry.data, cachedAt: now });
+        }
+    });
+    return res.results || {};
+};
+
+/** Background preload for web admins on app open — silently hydrates every tab. */
+export const preloadAdminMetrics = async () => {
+    if (Date.now() - lastPreloadAt < 45 * 1000) return;
+    lastPreloadAt = Date.now();
+    try {
+        await Promise.allSettled([
+            fetchMetricsBundle(['live', 'daily', 'usage', 'loginEvents', 'userRoster']),
+            fetchMetricsBundle(['overview', 'endpointHealth', 'downtime', 'sessionEvents', 'parserFailures']),
+            fetchMetricsBundle(['subjectDifficulty', 'bunkCulture', 'batchDistribution']),
+        ]);
+    } catch { /* silent background preload */ }
+};
 
 // From the server-side activity ledger (api/_activity.js) — populated whether
 // or not a student's phone ever completed a Firebase sign-in.

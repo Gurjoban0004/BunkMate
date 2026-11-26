@@ -13,6 +13,7 @@
 
 const { setCorsHeaders, isSessionDead, ERP_BASE } = require('./_session-utils');
 const { openSession, fetchWithLiveSession } = require('./_data-session');
+const { recordEndpointEvent = () => Promise.resolve() } = require('./_activity');
 const { saveResearch, RESEARCH_ID } = require('./_research');
 const { fetchTimetableV2, fetchRegisterLegacy } = require('./_erp-provider');
 const { parseRegisterHTML } = require('./erp-calendar');
@@ -518,16 +519,21 @@ module.exports = async function handler(req, res) {
         });
     }
 
+    const startedAt = Date.now();
     try {
         const live = await fetchWithLiveSession(res, session, persistentToken, fetchTimetableData, timetableIsDead);
         if (!live) return;
         // No `success`/`source` → the client leaves its existing timetable untouched.
-        if (live.transient) return res.status(200).json({ transient: true });
+        if (live.transient) {
+            await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'timetable', ok: false, durationMs: Date.now() - startedAt, error: 'transient_upstream', isMock: session.isMock });
+            return res.status(200).json({ transient: true });
+        }
         const { result, refreshedToken } = live;
         const withToken = refreshedToken ? { token: refreshedToken } : {};
 
         const parsed = result.parsed;
         if (!parsed || !parsed.found) {
+            await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'timetable', ok: true, durationMs: Date.now() - startedAt, isMock: session.isMock });
             return res.status(200).json({
                 success: true, timetable: {}, timeSlots: [], source: 'empty',
                 timesAreInferred: true, fetchedAt: new Date().toISOString(), ...withToken,
@@ -545,7 +551,10 @@ module.exports = async function handler(req, res) {
                 ...(e.room && { room: e.room }),
             })));
         const group = Object.values(parsed.timetable).flat().find(e => e.group)?.group;
-        await saveResearch(researchId, { slots, source: result.source, ...(group && { group }) }, consentedAt);
+        await Promise.all([
+            saveResearch(researchId, { slots, source: result.source, ...(group && { group }) }, consentedAt),
+            recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'timetable', ok: true, durationMs: Date.now() - startedAt, isMock: session.isMock }),
+        ]);
 
         return res.status(200).json({
             success: true,
@@ -559,6 +568,7 @@ module.exports = async function handler(req, res) {
 
     } catch (err) {
         console.error('ERP timetable fetch error:', err.message);
+        await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'timetable', ok: false, durationMs: Date.now() - startedAt, error: err.message, isMock: session.isMock });
         return res.status(502).json({ error: 'Fetch failed', message: 'Could not retrieve timetable. Please try again.' });
     }
 };

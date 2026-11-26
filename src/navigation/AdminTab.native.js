@@ -13,3 +13,4 @@
  */
 export const ADMIN_AVAILABLE = false;
 export const AdminScreen = null;
+export const preloadAdminPanel = () => {};

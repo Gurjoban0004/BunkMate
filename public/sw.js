@@ -3,8 +3,14 @@
  * Provides offline support and install capability.
  */
 
-const CACHE_NAME = 'presence-v5';
+const CACHE_NAME = 'presence-v6';
 const STATIC_ASSETS = ['/', '/index.html', '/app'];
+
+const isImmutableStaticAsset = (url) => (
+    url.pathname.startsWith('/_expo/static/')
+    || url.pathname.startsWith('/static/')
+    || /\.[a-f0-9]{8,}\.(js|css|woff2?|ttf|otf|png|svg|webp)$/i.test(url.pathname)
+);
 
 // Install: cache static shell
 self.addEventListener('install', (event) => {
@@ -83,8 +89,26 @@ self.addEventListener('fetch', (event) => {
         // the whole body to cache it), which stalls the download partway. Left
         // alone, Chrome's download manager handles it natively, with range
         // requests, resume, and the off-origin redirect to GitHub Releases.
-        url.pathname.startsWith('/releases/')
+        url.pathname.startsWith('/releases/') ||
+        // API calls carry live/private data and must never be cached in SW storage.
+        url.pathname.startsWith('/api/')
     ) {
+        return;
+    }
+
+    // Content-hashed static JS/CSS/font bundles are immutable — serve from cache immediately.
+    if (isImmutableStaticAsset(url) && url.origin === self.location.origin) {
+        event.respondWith(
+            caches.open(CACHE_NAME).then((cache) => cache.match(event.request).then((cached) => {
+                if (cached) return cached;
+                return fetch(event.request).then((response) => {
+                    if (response.ok && response.type === 'basic') {
+                        cache.put(event.request, response.clone());
+                    }
+                    return response;
+                });
+            }))
+        );
         return;
     }
 
@@ -103,8 +127,14 @@ self.addEventListener('fetch', (event) => {
                 return response;
             })
             .catch(() => {
-                // Network failed — serve from cache if available
-                return caches.match(event.request);
+                // Network failed — serve from cache, falling back to app shell on navigation routes like /app?tab=...
+                return caches.match(event.request).then((hit) => {
+                    if (hit) return hit;
+                    if (event.request.mode === 'navigate') {
+                        return caches.match('/app').then((app) => app || caches.match('/'));
+                    }
+                    return undefined;
+                });
             })
     );
 });

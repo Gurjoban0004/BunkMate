@@ -13,6 +13,7 @@ import {
 import { COLORS, SPACING, BORDER_RADIUS, FONT_SIZES, PAPER } from '../../theme/theme';
 import { useApp } from '../../context/AppContext';
 import { getSubjectAttendance, calculateSkips } from '../../utils/attendance';
+import { formatSyncFreshness } from '../../utils/syncStatus';
 
 // Components
 import OverallStatsCard from '../../components/subjects/OverallStatsCard';
@@ -22,20 +23,24 @@ import PaperScreenHeader from '../../components/common/PaperScreenHeader';
 
 const SubjectsScreen = ({ navigation }) => {
     const styles = getStyles();
-    const { state, triggerErpSync } = useApp();
+    const {
+        state, triggerErpSync, isErpSyncing, erpLastGlobalSyncAt, erpChangedSubjectIds,
+    } = useApp();
     const [viewMode, setViewMode] = useState('list');
     const switchView = useCallback((mode) => {
         LayoutAnimation.configureNext(LayoutAnimation.create(180, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
         setViewMode(mode);
     }, []);
-    const [refreshing, setRefreshing] = useState(false);
+    const [manualRefreshing, setManualRefreshing] = useState(false);
 
-    const onRefresh = useCallback(() => {
-        setRefreshing(true);
-        if (state.settings?.erpConnected && triggerErpSync) {
-            triggerErpSync(true);
+    const onRefresh = useCallback(async () => {
+        if (!state.settings?.erpConnected || !triggerErpSync) return;
+        setManualRefreshing(true);
+        try {
+            await triggerErpSync(true);
+        } finally {
+            setManualRefreshing(false);
         }
-        setTimeout(() => setRefreshing(false), 800);
     }, [state.settings?.erpConnected, triggerErpSync]);
 
     const dangerThreshold = state.settings?.dangerThreshold || 75;
@@ -125,6 +130,14 @@ const SubjectsScreen = ({ navigation }) => {
     }, [subjectsWithStats, categorizedSubjects]);
 
     const updatedThrough = state.latestErpDate || state.settings?.latestErpDate || null;
+    const syncFreshness = state.settings?.erpConnected
+        ? formatSyncFreshness({
+            lastSyncAt: erpLastGlobalSyncAt || state.settings?.lastErpSync,
+            isSyncing: isErpSyncing,
+            isOnline: state.isOnline,
+            changedCount: erpChangedSubjectIds?.length || 0,
+        })
+        : null;
 
     const handleSubjectPress = (subject) => {
         navigation.navigate('SubjectDetail', { subjectId: subject.id });
@@ -138,7 +151,7 @@ const SubjectsScreen = ({ navigation }) => {
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl
-                        refreshing={refreshing}
+                        refreshing={manualRefreshing}
                         onRefresh={onRefresh}
                         tintColor={COLORS.primary}
                     />
@@ -170,6 +183,7 @@ const SubjectsScreen = ({ navigation }) => {
                     stats={overallStats}
                     threshold={dangerThreshold}
                     updatedThrough={updatedThrough}
+                    syncFreshness={syncFreshness}
                 />
 
                 {viewMode === 'list' ? (

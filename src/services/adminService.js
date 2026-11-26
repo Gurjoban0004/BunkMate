@@ -14,12 +14,32 @@ export const isAdminUser = (state) => !!state?.settings?.isAdmin;
 
 // ─── CONFIG (reads; writing it is adminApi.js) ──────────────────
 
+const CONFIG_TTL_MS = 60 * 1000;
+let cachedConfig = null;
+let cachedAt = 0;
+let inflightConfig = null;
+
 export const getAdminConfig = async () => {
-    const snap = await getDoc(doc(db, 'admin', 'config'));
-    const config = snap.exists() ? { ...getDefaultConfig(), ...snap.data() } : getDefaultConfig();
-    // An installed APK follows the API wherever the admin points it (audit H4).
-    setRuntimeApiBase(config.apiBaseUrl);
-    return config;
+    const now = Date.now();
+    if (cachedConfig && (now - cachedAt) < CONFIG_TTL_MS) {
+        return cachedConfig;
+    }
+    if (inflightConfig) return inflightConfig;
+
+    inflightConfig = getDoc(doc(db, 'admin', 'config'))
+        .then((snap) => {
+            const config = snap.exists() ? { ...getDefaultConfig(), ...snap.data() } : getDefaultConfig();
+            // An installed APK follows the API wherever the admin points it (audit H4).
+            setRuntimeApiBase(config.apiBaseUrl);
+            cachedConfig = config;
+            cachedAt = Date.now();
+            return config;
+        })
+        .finally(() => {
+            inflightConfig = null;
+        });
+
+    return inflightConfig;
 };
 
 /**

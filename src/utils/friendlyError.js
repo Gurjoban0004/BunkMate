@@ -56,6 +56,55 @@ export function friendlyError(err, context = 'signin') {
         });
     }
 
+    if (code === 'PORTAL_TIMEOUT') {
+        return withDetail({
+            title: 'College portal took too long',
+            message: 'Our college’s portal did not finish in time. Try again in a few seconds.',
+        });
+    }
+
+    if (code === 'PORTAL_UNEXPECTED') {
+        return withDetail({
+            title: 'College portal hiccup',
+            message: serverSaid || 'The college portal returned a temporary web page instead of signing you in. Try again shortly.',
+        });
+    }
+
+    if (code === 'CONTACT_MISSING' || code === 'EMAIL_MISSING') {
+        return withDetail({
+            title: code === 'EMAIL_MISSING' ? 'No email linked in Chalkpad' : 'No contact linked in Chalkpad',
+            message: serverSaid || 'Your college account does not have an email/phone linked for OTPs yet. Ask your mentor or admin cell to update it.',
+        });
+    }
+
+    if (code === 'ACCOUNT_INACTIVE') {
+        return withDetail({
+            title: 'College account inactive',
+            message: serverSaid || 'Chalkpad reports your portal account is inactive right now. Contact your college admin cell.',
+        });
+    }
+
+    if (code === 'VALIDATION_ERROR') {
+        return withDetail({
+            title: 'Check your details',
+            message: serverSaid || 'Please check your roll number and password and try again.',
+        });
+    }
+
+    if (code === 'OTP_EXPIRED') {
+        return withDetail({
+            title: 'Code expired',
+            message: serverSaid || 'That code expired. Tap Resend code for a fresh one.',
+        });
+    }
+
+    if (code === 'OTP_LOCKOUT_WARNING') {
+        return withDetail({
+            title: 'Too many wrong codes',
+            message: serverSaid || 'Too many incorrect codes were entered. Wait a few minutes or contact your college admin.',
+        });
+    }
+
     // A dead session is not a rejected password. These come back as 401/403 too,
     // so they have to be answered before the credentials branch below — otherwise
     // a server-side session problem sends the student off to re-type a password

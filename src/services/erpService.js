@@ -16,6 +16,7 @@
 import { Platform } from 'react-native';
 import { buildApiUrl, getApiBaseUrl } from './apiConfig';
 import { APP_VERSION } from '../config/version';
+import { reportNetworkConnectivity } from '../utils/firebaseHelpers';
 import { updateErpToken, getDeviceId } from '../storage/erpTokenStorage';
 import {
     getResearchId, getConsentedAt, shouldUploadResearch, markResearchUploaded,
@@ -47,6 +48,7 @@ async function apiCall(endpoint, body) {
         });
 
         clearTimeout(timeoutId);
+        reportNetworkConnectivity(true);
         const responseText = await response.text();
         let data = {};
         try {
@@ -62,7 +64,7 @@ async function apiCall(endpoint, body) {
                 : data.message || data.error || `HTTP ${response.status}`;
             const error    = new Error(message);
             error.status   = response.status;
-            error.code     = response.status === 429 ? 'RATE_LIMITED' : data.error;
+            error.code     = response.status === 429 ? 'RATE_LIMITED' : (data.code || data.error);
             error.data     = data;
             throw error;
         }
@@ -76,6 +78,7 @@ async function apiCall(endpoint, body) {
             throw e;
         }
         if (err.status) throw err; // already a structured API error
+        reportNetworkConnectivity(false);
         const e = new Error(`Could not connect to ${requestUrl}. Please check your internet connection.`);
         e.code  = 'NETWORK_ERROR';
         e.cause = err.message;
@@ -98,6 +101,32 @@ export async function erpLogin(username, password) {
 /** Verify the OTP for a ticket from erpLogin. Returns { token, persistentToken, studentName, isAdmin }. */
 export async function erpVerifyOtp(ticket, otp) {
     return apiCall('/api/erp-verify-otp', { authUserId: ticket, otp });
+}
+
+/** Resend OTP through ChalkPad's official endpoint without replaying password. */
+export async function erpResendOtp(ticket, shareWith = '') {
+    return apiCall('/api/erp-session', {
+        action: 'resendOtp',
+        authUserId: ticket,
+        ...(shareWith ? { shareWith } : {}),
+    });
+}
+
+/** Generate OTP to a parent/guardian contact when required by ChalkPad. */
+export async function erpGenerateParentOtp(ticket, shareWith) {
+    return apiCall('/api/erp-session', {
+        action: 'generateParentOtp',
+        authUserId: ticket,
+        shareWith,
+    });
+}
+
+/** Request a ChalkPad password reset email for a roll number. */
+export async function erpForgotPassword(username) {
+    return apiCall('/api/erp-session', {
+        action: 'forgotPassword',
+        username,
+    });
 }
 
 // ─── SESSION ──────────────────────────────────────────────────────────

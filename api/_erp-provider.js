@@ -96,9 +96,38 @@ function parseLegacySession(payload) {
  * The MFA challenge is status 4 and is NOT a failure — it means the credentials were
  * accepted and an OTP was sent. Only an explicit failure marker counts.
  *
+ * Keeps `ERP_REJECTED` for credential/OTP mismatches and adds explicit error
+ * codes for official ChalkPad branches (`verificationStatus == 8`, status `3`
+ * missing contact, status `5` missing email, or unexpected HTML portal responses)
+ * so 502 "college not responding" is reserved strictly for actual outages.
+ *
  * The thrown error carries `erpShape`: the payload's keys and its status/error/message
  * fields, never a credential, so a rejected login is diagnosable from the logs.
  */
+function stripHtmlTags(text) {
+    return String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function makeErpError(message, code, extra = {}) {
+    const err = new Error(message);
+    err.code = code;
+    Object.assign(err, extra);
+    return err;
+}
+
+function sanitizeErpShape(payload) {
+    if (!payload || typeof payload !== 'object') return { type: typeof payload };
+    return {
+        keys: Object.keys(payload),
+        status: payload.status,
+        error: payload.error,
+        verificationStatus: payload.verificationStatus,
+        message: payload.message ? stripHtmlTags(payload.message).slice(0, 120) : undefined,
+        validation: payload.validation ? stripHtmlTags(payload.validation).slice(0, 120) : undefined,
+        hasAuthUserId: Boolean(payload.authUserId),
+    };
+}
+
 function assertNotLoginFailure(payload) {
     const status = String(payload?.status ?? '').toLowerCase();
     // `error` is only a failure when it carries something. Some ERP responses include
@@ -108,26 +137,69 @@ function assertNotLoginFailure(payload) {
         && errorField !== '' && errorField !== false
         && String(errorField).toLowerCase() !== '0' && String(errorField).toLowerCase() !== 'false';
 
+    if (String(payload?.verificationStatus ?? '') === '8' || (payload?.validation && !hasError && status !== '1' && status !== '4')) {
+        throw makeErpError(
+            stripHtmlTags(payload?.validation || payload?.message) || 'Please check your login details and try again.',
+            'ERP_VALIDATION',
+            { erpShape: sanitizeErpShape(payload) },
+        );
+    }
+
+    if (status === '3') {
+        throw makeErpError(
+            stripHtmlTags(payload?.message) || 'Please update your contact information with your institute admin to receive the OTP.',
+            'ERP_CONTACT_MISSING',
+            { erpShape: sanitizeErpShape(payload) },
+        );
+    }
+
+    if (status === '5') {
+        throw makeErpError(
+            stripHtmlTags(payload?.message) || 'Please update your email address with your institute admin to receive the OTP.',
+            'ERP_EMAIL_MISSING',
+            { erpShape: sanitizeErpShape(payload) },
+        );
+    }
+
     if (hasError || status === '0' || status === 'error' || status === 'fail') {
-        const err = new Error(payload?.message || payload?.mobileString || 'ERP credentials rejected');
-        err.code = 'ERP_REJECTED';
-        err.erpShape = {
-            keys: payload && typeof payload === 'object' ? Object.keys(payload) : typeof payload,
-            status: payload?.status,
-            error: errorField,
-            message: payload?.message,
-            hasAuthUserId: Boolean(payload?.authUserId),
-        };
-        throw err;
+        throw makeErpError(
+            stripHtmlTags(payload?.message || payload?.mobileString) || 'ERP credentials rejected',
+            'ERP_REJECTED',
+            {
+                erpShape: sanitizeErpShape(payload),
+                ...(payload?.otpAttempt !== undefined ? { otpAttempt: payload.otpAttempt } : {}),
+            },
+        );
+    }
+
+    if (payload && typeof payload === 'object' && !('status' in payload) && typeof payload.content === 'string') {
+        throw makeErpError(
+            'The college portal returned a temporary web page instead of a login response.',
+            'ERP_PORTAL_UNEXPECTED',
+            { erpShape: sanitizeErpShape(payload) },
+        );
     }
 }
 
-async function postLegacy(path, body, extraHeaders = {}) {
-    const response = await fetch(`${ERP_BASE}${path}`, {
+async function postLegacy(path, body, extraHeaders = {}, timeoutMs = 15000) {
+    const init = {
         method: 'POST',
         headers: { ...LEGACY_HEADERS, ...extraHeaders },
         body: encodeForm(body),
-    });
+    };
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' && timeoutMs > 0) {
+        init.signal = AbortSignal.timeout(timeoutMs);
+    }
+    let response;
+    try {
+        response = await fetch(`${ERP_BASE}${path}`, init);
+    } catch (err) {
+        const isTimeout = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.code === 'ETIMEDOUT';
+        throw makeErpError(
+            isTimeout ? 'College portal timed out' : (err?.message || 'Could not reach the college portal'),
+            isTimeout ? 'ERP_TIMEOUT' : 'ERP_NETWORK',
+        );
+    }
     const payload = await readErpPayload(response);
     return { response, payload };
 }
@@ -183,17 +255,33 @@ async function loginLegacy(username, password, deviceIdUUID = '') {
         deviceIdUUID,
         device: 'android',
     });
-    if (!response.ok) throw new Error('ERP login request failed');
+    if (!response.ok) {
+        throw makeErpError(
+            `ERP login request failed (${response.status || 'http'})`,
+            response.status >= 500 ? 'ERP_HTTP_5XX' : 'ERP_HTTP_ERROR',
+            { httpStatus: response.status },
+        );
+    }
     assertNotLoginFailure(payload);
 
     const session = parseLegacySession(payload);
     if (session) session.deviceIdUUID = deviceIdUUID;
-    const authUserId = payload.authUserId || session?.userId || payload.userId;
-    if (!authUserId) throw new Error('No authUserId in ERP login response');
+    const status = String(payload?.status ?? '');
+    const authUserId = payload?.authUserId || session?.userId || payload?.userId;
+    if (!authUserId) {
+        if (payload && typeof payload === 'object' && 'status' in payload && status !== '1' && status !== '4') {
+            throw makeErpError(
+                stripHtmlTags(payload?.message) || 'Your portal account is inactive or restricted. Please contact your institute admin.',
+                'ERP_INACTIVE',
+                { erpShape: sanitizeErpShape(payload) },
+            );
+        }
+        throw makeErpError('No authUserId in ERP login response', 'ERP_PORTAL_UNEXPECTED', { erpShape: sanitizeErpShape(payload) });
+    }
 
     return {
         // The ERP's own verdict: '1' = trusted device (full session), '4' = OTP sent.
-        status: String(payload.status ?? ''),
+        status,
         authUserId: String(authUserId),
         otpHint: payload.mobileString || '',
         session,
@@ -212,17 +300,84 @@ async function verifyOtpLegacy(authUserId, otp, deviceIdUUID = '') {
         OTPText: otp,
         authUserId,
     });
-    if (!response.ok) throw new Error('OTP verification request failed');
+    if (!response.ok) {
+        throw makeErpError(
+            `OTP verification request failed (${response.status || 'http'})`,
+            response.status >= 500 ? 'ERP_HTTP_5XX' : 'ERP_HTTP_ERROR',
+        );
+    }
     assertNotLoginFailure(payload);
 
     const session = parseLegacySession(payload);
     if (session) session.deviceIdUUID = deviceIdUUID;
     if (!session?.userId || !session.sessionId) {
-        const err = new Error('Unexpected ERP OTP response');
-        err.code = 'INVALID_OTP';
-        throw err;
+        throw makeErpError('Unexpected ERP OTP response', 'INVALID_OTP', {
+            ...(payload?.otpAttempt !== undefined ? { otpAttempt: payload.otpAttempt } : {}),
+        });
     }
     return session;
+}
+
+/** Resend OTP through the official ChalkPad endpoint without replaying passwords. */
+async function resendOtpLegacy({ authRoleId = '4', authUserId, shareWith = '' }) {
+    if (MOCK_LOGIN_ENABLED && String(authUserId).startsWith('mock')) {
+        return { status: '4', otpHint: 'email address moc****@example.edu' };
+    }
+    const { response, payload } = await postLegacy('/mobile/resendOtpV2', {
+        authRoleId: String(authRoleId || '4'),
+        authUserId: String(authUserId),
+        shareWith: String(shareWith || ''),
+    });
+    if (!response.ok) throw makeErpError('Could not resend OTP', response.status >= 500 ? 'ERP_HTTP_5XX' : 'ERP_HTTP_ERROR');
+    assertNotLoginFailure(payload);
+    return {
+        status: String(payload?.status ?? ''),
+        otpHint: String(payload?.mobileString || ''),
+    };
+}
+
+/** Generate OTP sent to father/mother/guardian when portal returns `generatesendparent`. */
+async function generateParentOtpLegacy({ authRoleId = '4', authUserId, shareWith }) {
+    if (MOCK_LOGIN_ENABLED && String(authUserId).startsWith('mock')) {
+        return { status: '4', otpHint: `${shareWith || 'parent'}'s registered contact` };
+    }
+    const { response, payload } = await postLegacy('/mobile/generateSendParentOTP', {
+        authRoleId: String(authRoleId || '4'),
+        authUserId: String(authUserId),
+        shareWith: String(shareWith),
+    });
+    if (!response.ok) throw makeErpError('Could not send parent OTP', response.status >= 500 ? 'ERP_HTTP_5XX' : 'ERP_HTTP_ERROR');
+    assertNotLoginFailure(payload);
+    return {
+        status: String(payload?.status ?? ''),
+        otpHint: String(payload?.mobileString || ''),
+    };
+}
+
+/** Forward forgot-password request using ChalkPad's `loginManager/forgotPassword`. */
+async function forgotPasswordLegacy(username) {
+    const { response, payload } = await postLegacy('/loginManager/forgotPassword', {
+        txtForgotPassword: String(username || '').trim(),
+        submitClose: '1',
+    });
+    if (!response.ok) throw makeErpError('Password reset request failed', response.status >= 500 ? 'ERP_HTTP_5XX' : 'ERP_HTTP_ERROR');
+    const raw = typeof payload?.content === 'string'
+        ? payload.content
+        : (typeof payload?.message === 'string' ? payload.message : JSON.stringify(payload || ''));
+    const parts = raw.split('|');
+    const code = String(parts[0] || '').trim();
+    let msg = parts.slice(1).join('|').replace(/~/g, '.');
+    if (code === '10' && msg.includes('-')) {
+        msg = msg.split('-').slice(1).join('-');
+    }
+    msg = stripHtmlTags(msg);
+    if (code === '0') {
+        return { ok: true, message: msg || 'Password reset instructions have been sent to your registered email.' };
+    }
+    if (code === '10') {
+        return { ok: false, message: msg || 'No matching account was found for that roll number.' };
+    }
+    throw makeErpError('The college portal returned an unexpected password reset response.', 'ERP_PORTAL_UNEXPECTED');
 }
 
 // ── Session-bound data calls ──────────────────────────────────────────
@@ -251,6 +406,20 @@ function extractCookies(resp) {
     return cookies.join('; ');
 }
 
+const COOKIE_TTL_MS = 10 * 60 * 1000;
+
+function freshSessionCookies(session) {
+    if (!session?.cookies || !Number.isFinite(session.cookiesAt)) return '';
+    return (Date.now() - session.cookiesAt) < COOKIE_TTL_MS ? String(session.cookies) : '';
+}
+
+function rememberCookies(session, cookies) {
+    if (!session || !cookies) return;
+    session.cookies = String(cookies).slice(0, 1024);
+    session.cookiesAt = Date.now();
+    session._cookiesRefreshed = true;
+}
+
 /**
  * The ERP binds its server-side session on /mobilev2/showAttendance and hands back
  * PHPSESSID/ci_session. Every data call needs those cookies or it reads as a dead
@@ -258,14 +427,19 @@ function extractCookies(resp) {
  */
 async function warmup(session) {
     try {
-        const resp = await fetch(`${ERP_BASE}/mobilev2/showAttendance`, {
+        const init = {
             method: 'POST',
             headers: LEGACY_HEADERS,
             redirect: 'manual',
             body: encodeForm({ prevNext: '0', month: '', ...sessionForm(session) }),
-        });
+        };
+        if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+            init.signal = AbortSignal.timeout(10000);
+        }
+        const resp = await fetch(`${ERP_BASE}/mobilev2/showAttendance`, init);
         const cookies = extractCookies(resp);
         await resp.text(); // drain
+        rememberCookies(session, cookies);
         return cookies;
     } catch {
         return '';
@@ -290,18 +464,38 @@ async function fetchStudentPhotoV2(session) {
 
 /** Attendance summary cards (commonPage 28). Fallback when the register is unavailable. */
 async function fetchSummaryV2(session) {
-    const cookies = await warmup(session);
-    return postLegacy('/mobilev2/commonPage',
+    const cached = freshSessionCookies(session);
+    const cookies = cached || await warmup(session);
+    const first = await postLegacy('/mobilev2/commonPage',
         { commonPageId: '28', device: 'android', ...sessionForm(session) },
         withCookies(cookies));
+    if (cached && (!first.response.ok || !(first.payload?.content || first.payload?.data?.content))) {
+        const fresh = await warmup(session);
+        if (fresh && fresh !== cached) {
+            return postLegacy('/mobilev2/commonPage',
+                { commonPageId: '28', device: 'android', ...sessionForm(session) },
+                withCookies(fresh));
+        }
+    }
+    return first;
 }
 
 /** The full published weekly timetable grid (commonPage 99) — verified live 2026-07-20. */
 async function fetchTimetableV2(session) {
-    const cookies = await warmup(session);
-    return postLegacy('/mobilev2/commonPage',
+    const cached = freshSessionCookies(session);
+    const cookies = cached || await warmup(session);
+    const first = await postLegacy('/mobilev2/commonPage',
         { commonObj: '', commonPageId: '99', device: '', ...sessionForm(session) },
         withCookies(cookies));
+    if (cached && (!first.response.ok || !first.payload?.content)) {
+        const fresh = await warmup(session);
+        if (fresh && fresh !== cached) {
+            return postLegacy('/mobilev2/commonPage',
+                { commonObj: '', commonPageId: '99', device: '', ...sessionForm(session) },
+                withCookies(fresh));
+        }
+    }
+    return first;
 }
 
 function isRegisterTable(html) {
@@ -309,26 +503,41 @@ function isRegisterTable(html) {
 }
 
 /**
- * The day-wise attendance register — the primary data source. Tried with the
- * warm-up cookies first, then bare; both are real observed-working shapes.
- * Returns { response, payload: { content } } with content '' when neither yields a table.
+ * The day-wise attendance register — the primary data source. Reuses cached
+ * warm-up cookies (sealed inside the session token) when fresh (<10m) to cut
+ * one portal round-trip per sync; falls back cleanly to warm-up + bare shapes.
  */
 async function fetchRegisterLegacy(session) {
     const body = { studentId: session.studentId, ...sessionForm(session) };
-    const cookies = await warmup(session);
     let last = null;
 
-    for (const headers of [withCookies(cookies), {}]) {
+    const tryFetch = async (headers) => {
         try {
-            const resp = await fetch(`${ERP_BASE}/chalkpadpro/studentDetails/getAttendanceRegister`, {
+            const init = {
                 method: 'POST',
                 headers: { ...LEGACY_HEADERS, ...headers },
                 body: encodeForm(body),
-            });
+            };
+            if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+                init.signal = AbortSignal.timeout(15000);
+            }
+            const resp = await fetch(`${ERP_BASE}/chalkpadpro/studentDetails/getAttendanceRegister`, init);
             const text = await resp.text();
             last = { response: resp, payload: { content: text } };
-            if (resp.ok && isRegisterTable(text)) return last;
-        } catch { /* try the next shape */ }
+            return resp.ok && isRegisterTable(text);
+        } catch {
+            return false;
+        }
+    };
+
+    const cached = freshSessionCookies(session);
+    if (cached && await tryFetch(withCookies(cached))) {
+        return last;
+    }
+
+    const fresh = await warmup(session);
+    for (const headers of [withCookies(fresh), {}]) {
+        if (await tryFetch(headers)) return last;
     }
 
     return last || { response: { ok: false, status: 0 }, payload: { content: '' } };
@@ -342,6 +551,9 @@ module.exports = {
     parseLegacySession,
     loginLegacy,
     verifyOtpLegacy,
+    resendOtpLegacy,
+    generateParentOtpLegacy,
+    forgotPasswordLegacy,
     fetchSummaryV2,
     fetchTimetableV2,
     fetchRegisterLegacy,

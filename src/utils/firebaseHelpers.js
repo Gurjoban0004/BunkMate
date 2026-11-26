@@ -214,6 +214,14 @@ export const checkOnlineStatus = () => {
   return isOnline;
 };
 
+/** Synchronize connectivity state on platforms without NetInfo (e.g. from API calls). */
+export const reportNetworkConnectivity = (online) => {
+  const next = !!online;
+  if (isOnline === next) return;
+  isOnline = next;
+  notifyListeners(next);
+};
+
 /**
  * Register a callback for network status changes
  * @param {Function} callback - Function to call when network status changes (receives boolean)
