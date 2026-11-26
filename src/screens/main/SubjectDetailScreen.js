@@ -130,12 +130,15 @@ export default function SubjectDetailScreen({ route, navigation }) {
                                             <Text style={styles.historyUnits}>
                                                 {rec.units} {rec.units === 1 ? 'hour' : 'hours'}
                                                 {rec.status === 'partial' ? ` · ${rec.attendedUnits} attended` : ''}
+                                                {rec.leaveType ? ` · ${rec.leaveType}` : ''}
                                             </Text>
                                         </View>
                                         <View style={styles.historyRight}>
-                                            <View style={[styles.statusDot, { backgroundColor: rec.status === 'present' ? COLORS.success : rec.status === 'partial' ? COLORS.warning : COLORS.danger }]} />
-                                            <Text style={[styles.historyStatus, { color: rec.status === 'present' ? COLORS.successDark : rec.status === 'partial' ? COLORS.warningText : COLORS.danger }]}>
-                                                {rec.status === 'present' ? 'Present' : rec.status === 'partial' ? 'Partly' : 'Absent'}
+                                            <View style={[styles.statusDot, { backgroundColor: rec.leaveType ? COLORS.primary : rec.status === 'present' ? COLORS.success : rec.status === 'partial' ? COLORS.warning : COLORS.danger }]} />
+                                            <Text style={[styles.historyStatus, { color: rec.leaveType ? COLORS.primaryDark || COLORS.primary : rec.status === 'present' ? COLORS.successDark : rec.status === 'partial' ? COLORS.warningText : COLORS.danger }]}>
+                                                {rec.status === 'present'
+                                                    ? (rec.leaveType === 'DL' ? 'Duty Leave' : rec.leaveType === 'ML' ? 'Medical Leave' : 'Present')
+                                                    : rec.status === 'partial' ? 'Partly' : 'Absent'}
                                             </Text>
                                         </View>
                                     </View>

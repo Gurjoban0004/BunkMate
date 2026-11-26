@@ -84,6 +84,8 @@ function parseRegisterHTML(htmlContent) {
         let attended = 0;
         let total = 0;
         let percentage = 0;
+        let dl = 0;
+        let ml = 0;
 
         while ((tdMatch = tdRegex.exec(trContent)) !== null) {
             const tdAttrs = tdMatch[1];
@@ -96,9 +98,20 @@ function parseRegisterHTML(htmlContent) {
                 const day    = idMatch[3];
                 const period = parseInt(idMatch[4], 10);
                 const dateStr = `${year}-${month}-${day}`;
-                const status  = tdVal.toUpperCase() === 'X' ? 'absent' : 'present';
+                const upperVal = tdVal.toUpperCase().trim();
+                const leaveType = (upperVal === 'DL' || upperVal === 'OD') ? 'DL'
+                    : upperVal === 'ML' ? 'ML'
+                    : null;
+                // ChalkPad marks duty/medical leave cells as 'DL'/'OD'/'ML' (treated as excused/present),
+                // regular absences as 'X', and attended periods as numeric marks ('1'/'P'/etc.).
+                const isAbsent = upperVal === 'X';
+                const status = isAbsent ? 'absent' : 'present';
+                const isAttended = !isAbsent;
 
-                marks.push({ d: dateStr, s: code, p: period, a: status === 'present' ? 1 : 0 });
+                if (leaveType === 'DL') dl += 1;
+                if (leaveType === 'ML') ml += 1;
+
+                marks.push({ d: dateStr, s: code, p: period, a: isAttended ? 1 : 0 });
 
                 if (!latestDateStr || dateStr > latestDateStr) latestDateStr = dateStr;
                 if (!calendar[dateStr]) calendar[dateStr] = {};
@@ -115,12 +128,22 @@ function parseRegisterHTML(htmlContent) {
                         erpSubjectId,
                         period,
                         units: 1,
-                        attendedUnits: status === 'present' ? 1 : 0,
+                        attendedUnits: isAttended ? 1 : 0,
+                        ...(leaveType ? {
+                            leaveType,
+                            dlUnits: leaveType === 'DL' ? 1 : 0,
+                            mlUnits: leaveType === 'ML' ? 1 : 0,
+                        } : {}),
                     };
                 } else {
                     const entry = calendar[dateStr][name];
                     entry.units += 1;
-                    if (status === 'present') entry.attendedUnits += 1;
+                    if (isAttended) entry.attendedUnits += 1;
+                    if (leaveType) {
+                        entry.dlUnits = (entry.dlUnits || 0) + (leaveType === 'DL' ? 1 : 0);
+                        entry.mlUnits = (entry.mlUnits || 0) + (leaveType === 'ML' ? 1 : 0);
+                        entry.leaveType = entry.leaveType && entry.leaveType !== leaveType ? 'DL/ML' : leaveType;
+                    }
                     // status stays as a summary for display only — attendedUnits is the truth
                     entry.status = entry.attendedUnits === entry.units ? 'present'
                         : entry.attendedUnits === 0 ? 'absent'
@@ -137,7 +160,11 @@ function parseRegisterHTML(htmlContent) {
             }
         }
 
-        subjects.push({ name, code, erpSubjectId, attended, total, percentage });
+        subjects.push({
+            name, code, erpSubjectId, attended, total, percentage,
+            ...(dl > 0 ? { dl } : {}),
+            ...(ml > 0 ? { ml } : {}),
+        });
     }
 
     return { calendar, subjects, marks, latestDate: latestDateStr };

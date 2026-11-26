@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { COLORS, SPACING, FONT_SIZES, BORDER_RADIUS } from '../../theme/theme';
 import { logger } from '../../utils/logger';
+import { recordErrorCrumb } from '../../utils/errorCrumbs';
 
 /**
  * ErrorBoundary — catches render-time errors and shows a recovery UI.
@@ -28,6 +29,11 @@ export default class ErrorBoundary extends React.Component {
     componentDidCatch(error, errorInfo) {
         const label = this.props.screenName ? `[${this.props.screenName}] ` : '';
         logger.error(`${label}ErrorBoundary caught:`, error, errorInfo);
+        recordErrorCrumb({
+            screen: this.props.screenName || 'root',
+            message: error?.message || String(error || 'Render error'),
+            componentStack: errorInfo?.componentStack || '',
+        });
     }
 
     handleRestart = () => {

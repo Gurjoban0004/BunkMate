@@ -39,12 +39,15 @@ const PERIODIC_INTERVAL_MS   = 3 * 60 * 1000;
 const TIMETABLE_INTERVAL_MS  = 24 * 60 * 60 * 1000;
 const REAL_TT_SOURCES = ['erp', 'portal-web', 'register-derived'];
 
-/** Totals worth applying: a real total, attended within it. Nothing else. */
+/** Totals or approved leaves worth applying: a real total, attended within it. Nothing else. */
 function usableUpdates(matchedUpdates, subjects) {
     return matchedUpdates.filter((u) => {
         if (!(u.newTotal > 0) || u.newAttended < 0 || u.newAttended > u.newTotal) return false;
         const existing = subjects.find((s) => s.id === u.subjectId);
-        return !existing || existing.initialAttended !== u.newAttended || existing.initialTotal !== u.newTotal;
+        if (!existing) return true;
+        if (existing.initialAttended !== u.newAttended || existing.initialTotal !== u.newTotal) return true;
+        const leafDiff = (key) => Number.isFinite(u[key]) && Number(existing[key] || 0) !== Number(u[key]);
+        return leafDiff('dl') || leafDiff('ml') || leafDiff('approvedDl') || leafDiff('approvedMl');
     });
 }
 
@@ -53,6 +56,8 @@ export function useErpAutoSync(state, dispatch) {
     const lastSyncTimeRef       = useRef(0);
     const lastForegroundSyncRef = useRef(0);
     const periodicTimerRef      = useRef(null);
+    const bgRevalidateTimerRef  = useRef(null);
+    const bgRevalidatedRef      = useRef(false);
     const stateRef              = useRef(state);
     useEffect(() => { stateRef.current = state; }, [state]);
 
@@ -149,7 +154,11 @@ export function useErpAutoSync(state, dispatch) {
         try {
             // ── Step 1: totals ────────────────────────────────────
             const attendanceResult = await trackEndpoint(endpoints, 'attendance',
-                () => erpFetchAttendance(token, persistentToken));
+                () => erpFetchAttendance(token, persistentToken, {
+                    preferCache: !force,
+                    includeLeaves: !!force,
+                    force: !!force,
+                }));
             if (attendanceResult.token) token = attendanceResult.token;
             if (typeof attendanceResult.isAdmin === 'boolean') {
                 dispatch({ type: 'UPDATE_SETTINGS', payload: { isAdmin: attendanceResult.isAdmin } });
@@ -213,7 +222,15 @@ export function useErpAutoSync(state, dispatch) {
                 dispatch({ type: 'ERP_OVERWRITE_ATTENDANCE', payload: buildResyncPayload(updates) });
                 latestSubjects = latestSubjects.map((s) => {
                     const u = updates.find((x) => x.subjectId === s.id);
-                    return u ? { ...s, initialAttended: u.newAttended, initialTotal: u.newTotal } : s;
+                    return u ? {
+                        ...s,
+                        initialAttended: u.newAttended,
+                        initialTotal: u.newTotal,
+                        ...(Number.isFinite(u.dl) ? { dl: u.dl } : {}),
+                        ...(Number.isFinite(u.ml) ? { ml: u.ml } : {}),
+                        ...(Number.isFinite(u.approvedDl) ? { approvedDl: u.approvedDl } : {}),
+                        ...(Number.isFinite(u.approvedMl) ? { approvedMl: u.approvedMl } : {}),
+                    } : s;
                 });
             }
 
@@ -277,6 +294,8 @@ export function useErpAutoSync(state, dispatch) {
                             .map((s) => normalizeErpSubject({
                                 name: s.name, code: s.code, erpSubjectId: s.erpSubjectId || s.code,
                                 delivered: s.total, attended: s.attended, percentage: s.percentage,
+                                ...(Number.isFinite(Number(s.dl)) ? { dl: Number(s.dl) } : {}),
+                                ...(Number.isFinite(Number(s.ml)) ? { ml: Number(s.ml) } : {}),
                             }))
                             .filter(validateErpSubject);
                         if (registerTotals.length > 0) {
@@ -352,6 +371,11 @@ export function useErpAutoSync(state, dispatch) {
             setLastSyncedAt(new Date());
             if (!registerUnavailable) setSyncError(null);
             logger.info('✅', `Sync complete (${syncDuration}ms)`);
+            if (attendanceResult.cached && Number(attendanceResult.cacheAgeMs) > 60000 && !force && !bgRevalidatedRef.current) {
+                bgRevalidatedRef.current = true;
+                clearTimeout(bgRevalidateTimerRef.current);
+                bgRevalidateTimerRef.current = setTimeout(() => { triggerSync(true, false); }, 1500);
+            }
         } catch (err) {
             logger.error('❌ Sync failed:', err.message);
             parserErrors.push({ endpoint: 'sync', message: String(err?.message || err).slice(0, 200) });
@@ -410,6 +434,7 @@ export function useErpAutoSync(state, dispatch) {
         start();
         return () => {
             stop();
+            clearTimeout(bgRevalidateTimerRef.current);
             subscription.remove();
         };
     }, [triggerSync]);

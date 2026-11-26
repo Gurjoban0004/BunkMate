@@ -286,6 +286,7 @@ function mintSessionToken(session, { username = '', studentName = '', isMock = f
         studentPhoto:  session.studentPhoto || '',
         ...(session.cookies ? { cookies: session.cookies, cookiesAt: session.cookiesAt || Date.now() } : {}),
         ...(session.photoCheckedAt ? { photoCheckedAt: session.photoCheckedAt } : {}),
+        ...(session.leaveCheckedAt ? { leaveCheckedAt: session.leaveCheckedAt } : {}),
         isMock:        session.isMock || isMock || false,
     });
 }

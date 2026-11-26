@@ -5,17 +5,20 @@ import PresenceTabBar from '../components/ios/PresenceTabBar';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { allowedWebTab, initialWebTab } from './webTabRouting';
 
-// Screens
-import TodayScreen from '../screens/main/TodayScreen';
-import SubjectsScreen from '../screens/main/SubjectsScreen';
-import SubjectDetailScreen from '../screens/main/SubjectDetailScreen';
-import SubjectPlannerScreen from '../screens/main/SubjectPlannerScreen';
-import SettingsScreen from '../screens/main/SettingsScreen';
-import EditTimetableScreen from '../screens/main/EditTimetableScreen';
-import EditSubjectsScreen from '../screens/main/EditSubjectsScreen';
-import ERPConnectScreen from '../screens/main/ERPConnectScreen';
-import InsightsScreen from '../screens/main/InsightsScreen';
-import SkipPlanScreen from '../screens/main/SkipPlanScreen';
+// Screens (web builds resolve webScreens.web.js to split secondary routes)
+import {
+    TodayScreen,
+    SubjectsScreen,
+    SubjectDetailScreen,
+    SubjectPlannerScreen,
+    SettingsScreen,
+    EditTimetableScreen,
+    EditSubjectsScreen,
+    ERPConnectScreen,
+    InsightsScreen,
+    SkipPlanScreen,
+    preloadWebSecondaryScreens,
+} from './webScreens';
 import BrandLoader from '../components/common/BrandLoader';
 import { COLORS } from '../theme/theme';
 import { NavigationContext, NavigationRouteContext } from '@react-navigation/native';
@@ -46,6 +49,9 @@ export default function WebTabNavigator() {
     const currentRoute = activeStack[activeStack.length - 1];
     const transitionStyle = useRouteTransition(`${currentTab}:${currentRoute.name}`);
     useEffect(() => { trackScreen(currentRoute.name); }, [currentTab, currentRoute.name]);
+    useEffect(() => {
+        if (Platform.OS === 'web') preloadWebSecondaryScreens();
+    }, []);
 
     // Refs so navigation callbacks always see current values without stale closures
     const stacksRef = React.useRef(stacks);
@@ -210,14 +216,14 @@ export default function WebTabNavigator() {
         switch (currentRoute.name) {
             case 'TodayMain': screen = <TodayScreen {...props} />; break;
             case 'SubjectsList': screen = <SubjectsScreen {...props} />; break;
-            case 'SubjectDetail': screen = <SubjectDetailScreen {...props} />; break;
-            case 'SkipPlan': screen = <SkipPlanScreen {...props} />; break;
-            case 'SubjectPlanner': screen = <SubjectPlannerScreen {...props} />; break;
-            case 'Settings': screen = <SettingsScreen {...props} />; break;
-            case 'EditTimetable': screen = <EditTimetableScreen {...props} />; break;
-            case 'EditSubjects': screen = <EditSubjectsScreen {...props} />; break;
-            case 'ERPConnect': screen = <ERPConnectScreen {...props} />; break;
-            case 'InsightsMain': screen = <InsightsScreen {...props} />; break;
+            case 'SubjectDetail': screen = <Suspense fallback={<BrandLoader />}><SubjectDetailScreen {...props} /></Suspense>; break;
+            case 'SkipPlan': screen = <Suspense fallback={<BrandLoader />}><SkipPlanScreen {...props} /></Suspense>; break;
+            case 'SubjectPlanner': screen = <Suspense fallback={<BrandLoader />}><SubjectPlannerScreen {...props} /></Suspense>; break;
+            case 'Settings': screen = <Suspense fallback={<BrandLoader />}><SettingsScreen {...props} /></Suspense>; break;
+            case 'EditTimetable': screen = <Suspense fallback={<BrandLoader />}><EditTimetableScreen {...props} /></Suspense>; break;
+            case 'EditSubjects': screen = <Suspense fallback={<BrandLoader />}><EditSubjectsScreen {...props} /></Suspense>; break;
+            case 'ERPConnect': screen = <Suspense fallback={<BrandLoader />}><ERPConnectScreen {...props} /></Suspense>; break;
+            case 'InsightsMain': screen = <Suspense fallback={<BrandLoader />}><InsightsScreen {...props} /></Suspense>; break;
             case 'AdminMain': screen = isAdmin && AdminScreen ? <Suspense fallback={<BrandLoader />}><AdminScreen {...props} /></Suspense> : <TodayScreen {...props} />; break;
             default: screen = <TodayScreen {...props} />; break;
         }

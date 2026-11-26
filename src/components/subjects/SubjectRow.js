@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
-import { formatPct } from '../../utils/attendance';
+import { formatPct, getSubjectLeaveChips } from '../../utils/attendance';
 import { shortSubjectName } from '../../utils/subjectName';
 import { SPACING, FONT_SIZES, TABULAR, subjectTint } from '../../theme/theme';
 import ProgressRing from '../common/ProgressRing';
@@ -37,6 +37,7 @@ const SubjectRow = ({ subject, status, subjects, onPress }) => {
     // line keep the danger/edge/safe ink. Colour says WHICH subject; the ring
     // and the words say HOW IT IS GOING. They were both saying the second thing.
     const tint = subjectTint(subject.id, subjects);
+    const leaveInfo = getSubjectLeaveChips(subject);
 
     return (
         <TouchableOpacity onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} activeOpacity={0.95}>
@@ -66,9 +67,20 @@ const SubjectRow = ({ subject, status, subjects, onPress }) => {
                         <Text style={[styles.name, { color: tint.ink }]} numberOfLines={1}>{shortSubjectName(name)}</Text>
                         <Text style={[styles.countText, { color: tint.ink }]}>{attendedUnits} / {totalUnits}</Text>
                     </View>
-                    <Text style={[styles.verdict, { color: tint.ink }]} numberOfLines={1}>
-                        {skipInfo ? skipVerdict(status, skipInfo.count) : '…'}
-                    </Text>
+                    <View style={styles.bottomRow}>
+                        <Text style={[styles.verdict, { color: tint.ink }]} numberOfLines={1}>
+                            {skipInfo ? skipVerdict(status, skipInfo.count) : '…'}
+                        </Text>
+                        {leaveInfo.hasAny && (
+                            <View style={styles.leaveRow}>
+                                {leaveInfo.chips.map((c) => (
+                                    <View key={c.type} style={[styles.leaveBadge, { borderColor: tint.accent }]}>
+                                        <Text style={[styles.leaveBadgeText, { color: tint.ink }]}>{c.shortLabel}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        )}
+                    </View>
                 </View>
             </Animated.View>
         </TouchableOpacity>
@@ -86,9 +98,13 @@ const getStyles = () => StyleSheet.create({
     },
     content: { flex: 1 },
     topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: SPACING.sm },
+    bottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACING.sm, marginTop: SPACING.xs + 2 },
     name: { fontSize: FONT_SIZES.md, fontWeight: '700', flex: 1 },
     countText: { ...TABULAR, fontSize: FONT_SIZES.sm, fontWeight: '600', opacity: 0.75 },
-    verdict: { fontSize: FONT_SIZES.sm, fontWeight: '600', marginTop: SPACING.xs + 2 },
+    verdict: { fontSize: FONT_SIZES.sm, fontWeight: '600', flex: 1 },
+    leaveRow: { flexDirection: 'row', gap: 4 },
+    leaveBadge: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1, opacity: 0.9 },
+    leaveBadgeText: { ...TABULAR, fontSize: 10, fontWeight: '700' },
 });
 
 export default SubjectRow;

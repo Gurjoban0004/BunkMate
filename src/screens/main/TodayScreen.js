@@ -22,6 +22,7 @@ import RestDayView from '../../components/today/RestDayView';
 import HolidayCard from '../../components/today/HolidayCard';
 import DeletionWarningBanner from '../../components/today/DeletionWarningBanner';
 import AnnouncementBanner from '../../components/today/AnnouncementBanner';
+import ApkUpdateBanner from '../../components/today/ApkUpdateBanner';
 import ReconnectCard from '../../components/today/ReconnectCard';
 import QuickAnswerCard from '../../components/planner/QuickAnswerCard';
 import ErpWelcomeCard from '../../components/today/ErpWelcomeCard';
@@ -169,6 +170,7 @@ const TodayScreen = ({ navigation }) => {
                     <DeletionWarningBanner />
                     <ReconnectCard />
                     <AnnouncementBanner />
+                    <ApkUpdateBanner />
                     <ErpWelcomeCard state={state} onDismiss={handleDismissWelcomeCard} />
                     <G4TimetablePrompt />
                 </BannerHost>

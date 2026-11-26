@@ -147,6 +147,10 @@ export function mapErpToAppState(erpSubjects, existingSubjects) {
                 oldTotal:     (bestMatch.initialTotal || 0),
                 percentage:   erpSub.percentage,
                 matchScore:   bestScore,
+                ...(erpSub.dl !== undefined ? { dl: erpSub.dl } : {}),
+                ...(erpSub.ml !== undefined ? { ml: erpSub.ml } : {}),
+                ...(erpSub.approvedDl !== undefined ? { approvedDl: erpSub.approvedDl } : {}),
+                ...(erpSub.approvedMl !== undefined ? { approvedMl: erpSub.approvedMl } : {}),
             });
         } else {
             const color = availableColors[colorIndex % availableColors.length]
@@ -165,6 +169,10 @@ export function mapErpToAppState(erpSubjects, existingSubjects) {
                 erpSubjectId: erpSub.erpSubjectId || erpSub.code || null,
                 source: 'erp',
                 lastUpdated: new Date().toISOString(),
+                ...(erpSub.dl > 0 ? { dl: erpSub.dl } : {}),
+                ...(erpSub.ml > 0 ? { ml: erpSub.ml } : {}),
+                ...(erpSub.approvedDl > 0 ? { approvedDl: erpSub.approvedDl } : {}),
+                ...(erpSub.approvedMl > 0 ? { approvedMl: erpSub.approvedMl } : {}),
             };
 
             newSubjects.push(newSubject);
@@ -191,6 +199,10 @@ export function buildResyncPayload(matchedUpdates) {
             erpSubjectId: u.erpSubjectId || null, // persist stable code for future syncs
             source:       'erp',
             lastUpdated:  now,
+            ...(u.dl !== undefined ? { dl: u.dl } : {}),
+            ...(u.ml !== undefined ? { ml: u.ml } : {}),
+            ...(u.approvedDl !== undefined ? { approvedDl: u.approvedDl } : {}),
+            ...(u.approvedMl !== undefined ? { approvedMl: u.approvedMl } : {}),
         })),
     };
 }
@@ -221,12 +233,21 @@ export function normalizeErpSubject(sub) {
     const attended = Number(sub?.attended);
     const absent = Number(sub?.absent);
     const percentage = Number(sub?.percentage);
+    const cleanCount = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.trunc(Number(v)) : undefined);
+    const dl = cleanCount(sub?.dl);
+    const ml = cleanCount(sub?.ml);
+    const approvedDl = cleanCount(sub?.approvedDl);
+    const approvedMl = cleanCount(sub?.approvedMl);
     return {
         ...sub,
         delivered,
         attended,
         absent: Number.isFinite(absent) ? absent : Math.max(0, delivered - attended),
         percentage: Number.isFinite(percentage) ? percentage : (delivered ? (attended / delivered) * 100 : 0),
+        ...(dl !== undefined ? { dl } : {}),
+        ...(ml !== undefined ? { ml } : {}),
+        ...(approvedDl !== undefined ? { approvedDl } : {}),
+        ...(approvedMl !== undefined ? { approvedMl } : {}),
     };
 }
 
@@ -462,6 +483,11 @@ export function mapCalendarToRecords(calendarData, erpSubjects, existingSubjects
                 attendedUnits: Number.isFinite(Number(attendanceInfo.attendedUnits))
                     ? Number(attendanceInfo.attendedUnits)
                     : (attendanceInfo.status === 'present' ? units : 0),
+                ...(attendanceInfo.leaveType ? {
+                    leaveType: attendanceInfo.leaveType,
+                    ...(attendanceInfo.dlUnits ? { dlUnits: attendanceInfo.dlUnits } : {}),
+                    ...(attendanceInfo.mlUnits ? { mlUnits: attendanceInfo.mlUnits } : {}),
+                } : {}),
             };
 
             if (!lastSubjectSyncDates[appSubjectId] || dateKey > lastSubjectSyncDates[appSubjectId]) {

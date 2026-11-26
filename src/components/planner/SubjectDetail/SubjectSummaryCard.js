@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { COLORS, SPACING, BORDER_RADIUS, FONT_SIZES } from '../../../theme/theme';
 import PlannerProgressBar from '../shared/PlannerProgressBar';
 import { determineStatus } from '../../../utils/planner/attendanceCalculations';
+import { getSubjectLeaveChips } from '../../../utils/attendance';
 
 /**
  * Recorded attendance only. Hypothetical choices live in Insights.
@@ -10,6 +11,7 @@ import { determineStatus } from '../../../utils/planner/attendanceCalculations';
 export default function SubjectSummaryCard({ subjectData }) {
     const styles = getStyles();
     const { attended, total, percentage, target } = subjectData;
+    const leaveInfo = getSubjectLeaveChips(subjectData);
 
     const status = determineStatus(percentage, target);
     const statusColor = status === 'danger' ? COLORS.dangerText
@@ -38,6 +40,15 @@ export default function SubjectSummaryCard({ subjectData }) {
                 <PlannerProgressBar percentage={percentage} target={target} height={6} />
             </View>
 
+            {leaveInfo.hasAny && (
+                <View style={styles.leaveStrip}>
+                    {leaveInfo.chips.map((c) => (
+                        <View key={c.type} style={styles.leavePill}>
+                            <Text style={styles.leavePillText}>{c.detailLabel}</Text>
+                        </View>
+                    ))}
+                </View>
+            )}
         </View>
     );
 }
@@ -79,5 +90,25 @@ const getStyles = () => StyleSheet.create({
     },
     barWrapper: {
         marginTop: SPACING.md,
+    },
+    leaveStrip: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: SPACING.xs,
+        marginTop: SPACING.sm,
+        paddingTop: SPACING.sm,
+        borderTopWidth: 1,
+        borderTopColor: COLORS.borderSubtle,
+    },
+    leavePill: {
+        backgroundColor: COLORS.primaryLight,
+        paddingHorizontal: SPACING.sm,
+        paddingVertical: 4,
+        borderRadius: BORDER_RADIUS.full,
+    },
+    leavePillText: {
+        fontSize: FONT_SIZES.xs,
+        fontWeight: '600',
+        color: COLORS.primary,
     },
 });

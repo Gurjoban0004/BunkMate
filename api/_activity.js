@@ -43,14 +43,17 @@ const safeRoll = (roll) => {
     return ROLL_RE.test(s) ? s : null;
 };
 
-const studentRef = (roll) => adminDb.doc(`admin/activity/students/${roll}`);
-const loginsCol  = () => adminDb.collection('admin/activity/logins');
-const syncsCol   = () => adminDb.collection('admin/activity/syncs');
+const studentRef         = (roll) => adminDb.doc(`admin/activity/students/${roll}`);
+const attendanceCacheRef = (roll) => adminDb.doc(`admin/activity/attendanceCache/${roll}`);
+const loginsCol          = () => adminDb.collection('admin/activity/logins');
+const syncsCol           = () => adminDb.collection('admin/activity/syncs');
 
 // Login events are a rolling window, not an archive. `expiresAt` is what a
 // Firestore TTL policy reaps on (same pattern as telemetry syncs).
-const LOGIN_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-const SYNC_RETENTION_MS  = 30 * 24 * 60 * 60 * 1000;
+const LOGIN_RETENTION_MS            = 90 * 24 * 60 * 60 * 1000;
+const SYNC_RETENTION_MS             = 30 * 24 * 60 * 60 * 1000;
+const ATTENDANCE_CACHE_TTL_MS       = 5 * 60 * 1000;
+const ATTENDANCE_CACHE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 // An IP is a rate-limit key elsewhere; here it is only ever a coarse
 // "same network?" signal, so it is keyed-hashed and truncated. Without a
@@ -367,6 +370,63 @@ async function recordEndpointEvent({
     }
 }
 
+/**
+ * Server-side short-TTL snapshot of the parsed attendance payload for instant
+ * cold starts (`preferCache: true` in api/erp-attendance.js). Strictly scoped to
+ * `admin/activity/attendanceCache/{roll}` (server-only via firestore.rules).
+ */
+async function readAttendanceSnapshot(rollNumber, { maxAgeMs = ATTENDANCE_CACHE_TTL_MS } = {}) {
+    const roll = safeRoll(rollNumber);
+    if (!roll || typeof adminDb?.doc !== 'function') return null;
+    try {
+        const snap = await attendanceCacheRef(roll).get();
+        if (!snap?.exists) return null;
+        const data = snap.data() || {};
+        const cachedAt = Number(data.cachedAt);
+        const ageMs = Date.now() - cachedAt;
+        if (!Number.isFinite(cachedAt) || ageMs < 0 || ageMs > maxAgeMs) return null;
+        if (!Array.isArray(data.subjects) || data.subjects.length === 0) return null;
+        return {
+            subjects: data.subjects,
+            ...(data.calendar && Object.keys(data.calendar).length > 0 ? {
+                calendar: data.calendar,
+                registerSubjects: Array.isArray(data.registerSubjects) ? data.registerSubjects : [],
+                latestDate: data.latestDate || null,
+            } : {}),
+            fetchedAt: data.fetchedAt || new Date(cachedAt).toISOString(),
+            cachedAt,
+        };
+    } catch (err) {
+        warn('attendance cache read')(err);
+        return null;
+    }
+}
+
+async function writeAttendanceSnapshot(rollNumber, payload) {
+    const roll = safeRoll(rollNumber);
+    if (!roll || typeof adminDb?.doc !== 'function') return;
+    if (!Array.isArray(payload?.subjects) || payload.subjects.length === 0) return;
+
+    const nowMs = Date.now();
+    const doc = {
+        rollNumber: roll,
+        subjects: payload.subjects,
+        ...(payload.calendar && Object.keys(payload.calendar).length > 0 ? {
+            calendar: payload.calendar,
+            registerSubjects: Array.isArray(payload.registerSubjects) ? payload.registerSubjects : [],
+            latestDate: payload.latestDate || null,
+        } : {}),
+        fetchedAt: payload.fetchedAt || new Date(nowMs).toISOString(),
+        cachedAt: nowMs,
+        expiresAt: new Date(nowMs + ATTENDANCE_CACHE_RETENTION_MS),
+    };
+    try {
+        await attendanceCacheRef(roll).set(doc);
+    } catch (err) {
+        warn('attendance cache write')(err);
+    }
+}
+
 /** Client build info, as the app reports it in headers. Untrusted, bounded. */
 function clientMeta(req) {
     const h = (req && req.headers) || {};
@@ -381,4 +441,5 @@ function clientMeta(req) {
 module.exports = {
     recordLogin, touchActive, recordPing, recordEndpointEvent, clientMeta, safeRoll, hashIp,
     dayKey, dayStartMs, sessionsFromBeats, pickScreens, SCREENS, TZ,
+    readAttendanceSnapshot, writeAttendanceSnapshot, ATTENDANCE_CACHE_TTL_MS,
 };

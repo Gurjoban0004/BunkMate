@@ -174,15 +174,43 @@ const notifyListeners = (status) => {
   });
 };
 
+let netInfoUnsubscribe = null;
+
+/** Translate a NetInfo state snapshot into a boolean reachability flag. */
+export const isNetStateOnline = (netState) => {
+  if (!netState || typeof netState !== 'object') return true;
+  if (netState.isConnected === false) return false;
+  if (netState.isInternetReachable === false) return false;
+  return true;
+};
+
 /**
  * Initialize network status listeners
  * On web: uses window online/offline events
- * On native: no-op (NetInfo can be wired in separately if needed)
+ * On native: wires @react-native-community/netinfo when available cleanly,
+ *            falling back to reportNetworkConnectivity() on older runtimes.
  */
 export const initNetworkListener = () => {
   if (Platform.OS !== 'web') {
-    // Native platforms — skip web-only window events
-    logger.info('📡', 'Network listener skipped on native (use NetInfo if needed)');
+    try {
+      const mod = require('@react-native-community/netinfo');
+      const NetInfo = mod?.default || mod;
+      if (!NetInfo || typeof NetInfo.addEventListener !== 'function') return;
+      if (typeof netInfoUnsubscribe === 'function') {
+        netInfoUnsubscribe();
+        netInfoUnsubscribe = null;
+      }
+      const applyState = (netState) => {
+        reportNetworkConnectivity(isNetStateOnline(netState));
+      };
+      if (typeof NetInfo.fetch === 'function') {
+        NetInfo.fetch().then(applyState).catch(() => {});
+      }
+      netInfoUnsubscribe = NetInfo.addEventListener(applyState);
+      logger.info('📡', 'Native NetInfo connectivity listener active');
+    } catch {
+      logger.info('📡', 'NetInfo unavailable — relying on request connectivity checks');
+    }
     return;
   }
 

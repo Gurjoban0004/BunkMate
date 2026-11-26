@@ -20,10 +20,14 @@
  * receives clean JSON only; nothing about the ERP's raw responses leaks out.
  */
 
-const { setCorsHeaders, isSessionDead, checkSessionAlive, mintSessionToken, ERP_BASE } = require('./_session-utils');
+const { setCorsHeaders, isSessionDead, isSessionStale, checkSessionAlive, mintSessionToken, ERP_BASE } = require('./_session-utils');
 const { openSession, fetchWithLiveSession } = require('./_data-session');
 const { isAdminRoll } = require('./_firebase-admin');
-const { recordEndpointEvent = () => Promise.resolve() } = require('./_activity');
+const {
+    recordEndpointEvent = () => Promise.resolve(),
+    readAttendanceSnapshot = async () => null,
+    writeAttendanceSnapshot = async () => {},
+} = require('./_activity');
 const { saveResearch, RESEARCH_ID } = require('./_research');
 const { saveStudentPhoto } = require('./_student-photo');
 const { fetchSummaryV2, fetchRegisterLegacy, isRegisterTable } = require('./_erp-provider');
@@ -71,6 +75,59 @@ function parseAttendanceHTML(htmlContent) {
     return subjects;
 }
 
+/**
+ * Extract Duty Leave (DL), Medical Leave (ML), and approved totals from ChalkPad
+ * summary HTML blocks (`DL : 0`, `ML : 0`, `Total Approved DL : 0`, `Total Approved ML : 0`).
+ */
+function extractLeaveMeta(rawHtmlOrText) {
+    const text = String(rawHtmlOrText || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;?/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const appDlMatch = text.match(/Total\s+Approved\s+DL\s*:\s*(\d+)/i);
+    const appMlMatch = text.match(/Total\s+Approved\s+ML\s*:\s*(\d+)/i);
+    const stripped = text.replace(/Total\s+Approved\s+(?:DL|ML)\s*:\s*\d+/gi, ' ');
+    const dlMatch = stripped.match(/\bDL\s*:\s*(\d+)/i);
+    const mlMatch = stripped.match(/\bML\s*:\s*(\d+)/i);
+    const hasLeaves = Boolean(appDlMatch || appMlMatch || dlMatch || mlMatch);
+    return {
+        hasLeaves,
+        dl: dlMatch ? parseInt(dlMatch[1], 10) : 0,
+        ml: mlMatch ? parseInt(mlMatch[1], 10) : 0,
+        approvedDl: appDlMatch ? parseInt(appDlMatch[1], 10) : 0,
+        approvedMl: appMlMatch ? parseInt(appMlMatch[1], 10) : 0,
+    };
+}
+
+function mergeSummaryLeaves(subjects, summarySubjects) {
+    if (!Array.isArray(summarySubjects) || summarySubjects.length === 0) return subjects;
+    const byCode = new Map();
+    const byName = new Map();
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const s of summarySubjects) {
+        if (s.code) byCode.set(String(s.code).trim().toUpperCase(), s);
+        if (s.name) byName.set(norm(s.name), s);
+    }
+    return subjects.map((sub) => {
+        const match = (sub.code && byCode.get(String(sub.code).trim().toUpperCase()))
+            || (sub.name && byName.get(norm(sub.name)));
+        if (!match) return sub;
+        const dl = Math.max(Number(sub.dl) || 0, Number(match.dl) || 0);
+        const ml = Math.max(Number(sub.ml) || 0, Number(match.ml) || 0);
+        const approvedDl = Math.max(Number(sub.approvedDl) || 0, Number(match.approvedDl) || 0);
+        const approvedMl = Math.max(Number(sub.approvedMl) || 0, Number(match.approvedMl) || 0);
+        return {
+            ...sub,
+            ...(sub.teacher ? {} : match.teacher ? { teacher: match.teacher } : {}),
+            ...(dl > 0 ? { dl } : {}),
+            ...(ml > 0 ? { ml } : {}),
+            ...(approvedDl > 0 ? { approvedDl } : {}),
+            ...(approvedMl > 0 ? { approvedMl } : {}),
+        };
+    });
+}
+
 function extractSubjectFromParts(textParts, rawBlock) {
     if (textParts.length < 3) return null;
 
@@ -109,32 +166,52 @@ function extractSubjectFromParts(textParts, rawBlock) {
     if (!name || (delivered === 0 && attended === 0 && !/delivered\s*:\s*0/i.test(rawBlock))) return null;
     if (absent === 0 && delivered > attended) absent = delivered - attended;
 
+    const leaveMeta = extractLeaveMeta(rawBlock);
+
     return {
         name, code: code || '', teacher: teacher || '',
         delivered, attended, absent,
         percentage: percentage || (delivered > 0 ? Math.round((attended / delivered) * 1000) / 10 : 0),
+        ...(leaveMeta.hasLeaves ? {
+            dl: leaveMeta.dl,
+            ml: leaveMeta.ml,
+            approvedDl: leaveMeta.approvedDl,
+            approvedMl: leaveMeta.approvedMl,
+        } : {}),
     };
 }
 
 function extractFromGenericHTML(html) {
     const subjects  = [];
     const plainText = html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;?/gi, ' ').replace(/\s+/g, ' ').trim();
-    const regex     = /(.+?)\s+Teacher\s*:\s*(.+?)\s+From[\s\S]*?Delivered\s*:\s*(\d+)\s+Attended\s*:\s*(\d+)\s+Absent\s*:\s*(\d+)[\s\S]*?Total Percentage\s*:\s*([\d.]+)%/gi;
+    const regex     = /(.+?)\s+Teacher\s*:\s*(.+?)\s+From([\s\S]*?)Delivered\s*:\s*(\d+)\s+Attended\s*:\s*(\d+)\s+Absent\s*:\s*(\d+)([\s\S]*?)Total Percentage\s*:\s*([\d.]+)%(?:\s+Total\s+Approved\s+DL\s*:\s*(\d+))?(?:\s+Total\s+Approved\s+ML\s*:\s*(\d+))?/gi;
 
     let match;
     while ((match = regex.exec(plainText)) !== null) {
         let rawName    = match[1].replace(/Total Approved (?:DL|ML)\s*:\s*\d+/gi, '').replace(/\b(?:DL|ML)\s*:\s*\d+/gi, '').trim();
         const teacher  = match[2].trim();
-        const delivered = parseInt(match[3], 10);
-        const attended  = parseInt(match[4], 10);
-        const absent    = parseInt(match[5], 10);
-        const percentage = parseFloat(match[6]);
+        const delivered = parseInt(match[4], 10);
+        const attended  = parseInt(match[5], 10);
+        const absent    = parseInt(match[6], 10);
+        const midMeta   = extractLeaveMeta(match[7]);
+        const percentage = parseFloat(match[8]);
+        const approvedDl = match[9] !== undefined ? parseInt(match[9], 10) : midMeta.approvedDl;
+        const approvedMl = match[10] !== undefined ? parseInt(match[10], 10) : midMeta.approvedMl;
+        const hasLeaves = midMeta.hasLeaves || match[9] !== undefined || match[10] !== undefined;
 
         let name = rawName, code = '';
         const codeMatch = rawName.match(/(.+?)\s+([A-Z0-9-]{5,})$/i);
         if (codeMatch && /\d/.test(codeMatch[2])) { name = codeMatch[1].trim(); code = codeMatch[2].trim(); }
 
-        subjects.push({ name, code, teacher, delivered, attended, absent, percentage });
+        subjects.push({
+            name, code, teacher, delivered, attended, absent, percentage,
+            ...(hasLeaves ? {
+                dl: midMeta.dl,
+                ml: midMeta.ml,
+                approvedDl,
+                approvedMl,
+            } : {}),
+        });
     }
     return subjects;
 }
@@ -206,6 +283,38 @@ module.exports = async function handler(req, res) {
     }
 
     const startedAt = Date.now();
+    const preferCache = !keepAlive && !session.isMock && body.preferCache === true && body.force !== true;
+    const rawCacheAge = Number(body.cacheMaxAgeMs);
+    const cacheMaxAgeMs = Number.isFinite(rawCacheAge)
+        ? Math.max(30000, Math.min(rawCacheAge, 5 * 60 * 1000))
+        : 5 * 60 * 1000;
+
+    if (preferCache && !isSessionStale(session)) {
+        const cached = await readAttendanceSnapshot(session.rollNumber, { maxAgeMs: cacheMaxAgeMs });
+        if (cached && Array.isArray(cached.subjects) && cached.subjects.length > 0) {
+            await recordEndpointEvent({
+                rollNumber: session.rollNumber,
+                endpoint: 'attendance',
+                ok: true,
+                durationMs: Date.now() - startedAt,
+                isMock: session.isMock,
+            });
+            return res.status(200).json({
+                success: true,
+                cached: true,
+                cacheAgeMs: Math.max(0, Date.now() - cached.cachedAt),
+                subjects: cached.subjects,
+                ...(cached.calendar ? {
+                    calendar: cached.calendar,
+                    registerSubjects: cached.registerSubjects,
+                    latestDate: cached.latestDate,
+                } : {}),
+                isAdmin: isAdminRoll(session.rollNumber),
+                fetchedAt: cached.fetchedAt,
+            });
+        }
+    }
+
     try {
         const live = await fetchWithLiveSession(
             res, session, persistentToken,
@@ -280,7 +389,27 @@ module.exports = async function handler(req, res) {
         // One parse, both answers. `register` is null on the summary-card fallback,
         // which carries totals only — the client then asks /api/erp-calendar.
         const register = result.source === 'register' ? parseRegisterHTML(htmlContent) : null;
-        const subjects = register
+        const needsLeaveSummary = !!register && (
+            body.includeLeaves === true
+            || !live.session.leaveCheckedAt
+            || (Date.now() - live.session.leaveCheckedAt) > 3600000
+        );
+        const summaryLeavePromise = needsLeaveSummary
+            ? fetchSummaryV2(live.session).then((v2) => {
+                const v2Content = v2?.payload?.content || v2?.payload?.data?.content || '';
+                if (v2?.response?.ok && v2Content) {
+                    const parsed = parseAttendanceHTML(v2Content);
+                    if (parsed.length > 0) {
+                        live.session.leaveCheckedAt = Date.now();
+                        nextToken = mintSessionToken(live.session, { username: live.session.rollNumber });
+                        return parsed;
+                    }
+                }
+                return null;
+            }).catch(() => null)
+            : Promise.resolve(null);
+
+        const baseSubjects = register
             ? (register.subjects || []).map(s => ({
                 name: s.name,
                 code: s.code,
@@ -289,8 +418,13 @@ module.exports = async function handler(req, res) {
                 attended: s.attended,
                 absent: Math.max(0, (s.total || 0) - (s.attended || 0)),
                 percentage: s.percentage,
+                ...(s.dl > 0 ? { dl: s.dl } : {}),
+                ...(s.ml > 0 ? { ml: s.ml } : {}),
             }))
             : parseAttendanceHTML(htmlContent);
+
+        const summarySubjects = await summaryLeavePromise;
+        const subjects = summarySubjects ? mergeSummaryLeaves(baseSubjects, summarySubjects) : baseSubjects;
 
         if (subjects.length === 0) {
             const isEmptyState = /not uploaded|no records?\s*found|no data|attendance not/i.test(htmlContent);
@@ -341,11 +475,13 @@ module.exports = async function handler(req, res) {
         const withCalendar = register && Object.keys(register.calendar).length > 0
             ? { calendar: register.calendar, registerSubjects: register.subjects, latestDate: register.latestDate }
             : {};
+        const fetchedAt = new Date().toISOString();
 
-        // Research dataset + portrait write + telemetry settle in parallel before response freezes instance.
+        // Research dataset + portrait + snapshot cache + telemetry settle in parallel before response freezes instance.
         await Promise.all([
             photoPromise,
             register ? saveResearch(researchId, { marks: register.marks, subjects: register.subjects }, consentedAt) : Promise.resolve(),
+            writeAttendanceSnapshot(session.rollNumber, { subjects, ...withCalendar, fetchedAt }),
             recordEndpointEvent({
                 rollNumber: session.rollNumber,
                 endpoint: 'attendance',
@@ -359,7 +495,7 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({
             success: true, subjects, ...withCalendar,
             isAdmin: isAdminRoll(session.rollNumber),
-            fetchedAt: new Date().toISOString(), ...withToken,
+            fetchedAt, ...withToken,
         });
 
     } catch (err) {
@@ -377,3 +513,5 @@ module.exports = async function handler(req, res) {
 };
 
 module.exports.parseAttendanceHTML = parseAttendanceHTML;
+module.exports.extractLeaveMeta = extractLeaveMeta;
+module.exports.mergeSummaryLeaves = mergeSummaryLeaves;

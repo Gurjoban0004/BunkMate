@@ -26,6 +26,12 @@ import { formatRelativeTime, formatTime } from '../../utils/dateHelpers';
 import { APP_VERSION } from '../../config/version';
 import LegalSheet from '../../components/common/LegalSheet';
 import { downloadAttendanceBackup } from '../../storage/attendanceBackup';
+import { getErrorCrumbs, clearErrorCrumbs } from '../../utils/errorCrumbs';
+
+function getUpdatesModule() {
+    if (Platform.OS === 'web') return null;
+    try { return require('expo-updates'); } catch { return null; }
+}
 const SettingsScreen = ({ navigation }) => {
     const styles = getStyles();
     const { state, dispatch, triggerErpSync, isErpSyncing } = useApp();
@@ -52,6 +58,12 @@ const SettingsScreen = ({ navigation }) => {
     const [legalDoc, setLegalDoc] = useState(null);
     const [editingSubject, setEditingSubject] = useState(null); // null means editing global threshold
     const [tempThreshold, setTempThreshold] = useState(75);
+    const [checkingOta, setCheckingOta] = useState(false);
+    const [errorCrumbs, setErrorCrumbs] = useState([]);
+
+    useEffect(() => {
+        getErrorCrumbs().then(setErrorCrumbs).catch(() => {});
+    }, []);
 
     // Settings values
     const {
@@ -75,6 +87,56 @@ const SettingsScreen = ({ navigation }) => {
             dispatch({ type: 'SET_USER_NAME', payload: tempName.trim() });
         }
         setEditingName(false);
+    };
+
+    const updatesMod = getUpdatesModule();
+    const otaChannel = updatesMod?.channel ? String(updatesMod.channel) : '';
+
+    const handleCheckOtaUpdate = async () => {
+        if (checkingOta) return;
+        const Updates = getUpdatesModule();
+        if (!Updates || !Updates.isEnabled || typeof Updates.checkForUpdateAsync !== 'function') {
+            showAlert('Up to date', `Running Presence v${APP_VERSION}. Install newer APKs when prompted on Today.`);
+            return;
+        }
+        setCheckingOta(true);
+        try {
+            const check = await Updates.checkForUpdateAsync();
+            if (!check?.isAvailable) {
+                showAlert('Up to date', `Presence v${APP_VERSION} has the latest over-the-air bundle.`);
+                return;
+            }
+            const fetched = await Updates.fetchUpdateAsync();
+            if (fetched?.isNew) {
+                showAlert('Update ready', 'Restart Presence now to apply the downloaded update.', [
+                    { text: 'Later', style: 'cancel' },
+                    { text: 'Restart', onPress: () => { Updates.reloadAsync().catch(() => {}); } },
+                ]);
+            }
+        } catch (err) {
+            showAlert('Update check failed', err?.message || 'Could not reach the update server right now.');
+        } finally {
+            setCheckingOta(false);
+        }
+    };
+
+    const handleViewDiagnostics = () => {
+        if (!errorCrumbs.length) return;
+        const summary = errorCrumbs.slice(0, 4).map((c) => {
+            const when = c.at ? String(c.at).slice(0, 16).replace('T', ' ') : '';
+            return `• [${c.screen}] ${c.message}${when ? ` (${when})` : ''}`;
+        }).join('\n');
+        showAlert('Recent app diagnostics', summary, [
+            { text: 'Close', style: 'cancel' },
+            {
+                text: 'Clear',
+                style: 'destructive',
+                onPress: async () => {
+                    await clearErrorCrumbs();
+                    setErrorCrumbs([]);
+                },
+            },
+        ]);
     };
 
 
@@ -565,7 +627,9 @@ const SettingsScreen = ({ navigation }) => {
                 {/* About Section */}
                 <View style={styles.aboutContainer}>
                     <Text style={styles.appName}>Presence</Text>
-                    <Text style={styles.version}>v{APP_VERSION}</Text>
+                    <Text style={styles.version}>
+                        v{APP_VERSION}{otaChannel ? ` · ${otaChannel}` : ''}
+                    </Text>
                     <View style={styles.legalRow}>
                         <TouchableOpacity onPress={() => setLegalDoc('terms')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                             <Text style={styles.legalLink}>Terms of Use</Text>
@@ -574,6 +638,22 @@ const SettingsScreen = ({ navigation }) => {
                         <TouchableOpacity onPress={() => setLegalDoc('privacy')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                             <Text style={styles.legalLink}>Privacy</Text>
                         </TouchableOpacity>
+                        {Platform.OS !== 'web' && (
+                            <>
+                                <Text style={styles.legalDot}>·</Text>
+                                <TouchableOpacity onPress={handleCheckOtaUpdate} disabled={checkingOta} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                    <Text style={styles.legalLink}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
+                                </TouchableOpacity>
+                            </>
+                        )}
+                        {errorCrumbs.length > 0 && (
+                            <>
+                                <Text style={styles.legalDot}>·</Text>
+                                <TouchableOpacity onPress={handleViewDiagnostics} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                    <Text style={styles.legalLink}>Diagnostics ({errorCrumbs.length})</Text>
+                                </TouchableOpacity>
+                            </>
+                        )}
                     </View>
                 </View>
 
@@ -964,7 +1044,7 @@ const getStyles = () => StyleSheet.create({
     aboutContainer: { alignItems: 'center', marginTop: SPACING.lg },
     appName: { fontSize: FONT_SIZES.md, fontWeight: '700', color: COLORS.textMuted },
     version: { fontSize: FONT_SIZES.xs, color: COLORS.textMuted, marginTop: 4 },
-    legalRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: SPACING.sm },
+    legalRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: SPACING.sm },
     legalLink: { fontSize: FONT_SIZES.xs, color: COLORS.primary, textDecorationLine: 'underline' },
     legalDot: { fontSize: FONT_SIZES.xs, color: COLORS.textMuted },
 

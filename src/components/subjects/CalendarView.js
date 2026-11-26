@@ -53,6 +53,7 @@ export default function CalendarView({ subjectId, state, subjectColor, flat = fa
 
             let status = 'none';
             let units = 1;
+            let leaveType = null;
             let subjectDetails = [];
             if (isHoliday) {
                 status = 'holiday';
@@ -60,6 +61,7 @@ export default function CalendarView({ subjectId, state, subjectColor, flat = fa
                 const record = dayRecord[subjectId];
                 status = record.status === 'cancelled' ? 'cancelled' : record.status;
                 units = record.units || 1;
+                leaveType = record.leaveType || null;
             } else if (!subjectId && dayRecord) {
                 // Global heatmap: collect all subject records for the day
                 const entries = Object.entries(dayRecord)
@@ -78,11 +80,17 @@ export default function CalendarView({ subjectId, state, subjectColor, flat = fa
                 // Build subject details for tap overlay
                 subjectDetails = entries.map(([sid, r]) => {
                     const sub = state.subjects.find(s => s.id === sid);
-                    return { name: sub?.name || 'Unknown', color: sub?.color || COLORS.primary, status: r.status, units: r.units || 1 };
+                    return {
+                        name: sub?.name || 'Unknown',
+                        color: sub?.color || COLORS.primary,
+                        status: r.status,
+                        units: r.units || 1,
+                        ...(r.leaveType ? { leaveType: r.leaveType } : {}),
+                    };
                 });
             }
 
-            data.push({ day: d, dateKey, status, units, subjectDetails });
+            data.push({ day: d, dateKey, status, units, leaveType, subjectDetails });
         }
 
         return {
@@ -242,7 +250,9 @@ export default function CalendarView({ subjectId, state, subjectColor, flat = fa
                                         <Text style={[styles.statusPillText, {
                                             color: selectedDay.status === 'present' ? COLORS.successDark : selectedDay.status === 'partial' ? COLORS.warningDark : COLORS.dangerDark,
                                         }]}>
-                                            {selectedDay.status === 'present' ? 'Present' : selectedDay.status === 'partial' ? 'Partly attended' : 'Absent'}
+                                            {selectedDay.status === 'present'
+                                                ? (selectedDay.leaveType ? `Present (${selectedDay.leaveType})` : 'Present')
+                                                : selectedDay.status === 'partial' ? 'Partly attended' : 'Absent'}
                                         </Text>
                                     </View>
                                     {selectedDay.units >= 2 && (
@@ -264,11 +274,13 @@ export default function CalendarView({ subjectId, state, subjectColor, flat = fa
                                                     backgroundColor: sd.status === 'present' ? COLORS.successLight : COLORS.dangerLight,
                                                 }]}>
                                                     <Text style={[styles.statusPillText, {
-                                                        color: sd.status === 'present' ? COLORS.successDark : COLORS.dangerDark,
+                                                        color: sd.status === 'present' ? COLORS.successDark : sd.status === 'absent' ? COLORS.dangerDark : COLORS.warningDark,
                                                         fontWeight: '400',
                                                         fontSize: 11,
                                                     }]}>
-                                                        {sd.status === 'present' ? 'Present' : sd.status === 'absent' ? 'Absent' : sd.status === 'partial' ? 'Partly' : 'Cancelled'}
+                                                        {sd.status === 'present'
+                                                            ? (sd.leaveType ? `Present · ${sd.leaveType}` : 'Present')
+                                                            : sd.status === 'absent' ? 'Absent' : sd.status === 'partial' ? 'Partly' : 'Cancelled'}
                                                     </Text>
                                                 </View>
                                                 {sd.units >= 2 && (

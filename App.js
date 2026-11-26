@@ -13,6 +13,7 @@ import { setGlobalWebAlert } from './src/utils/alert';
 import ReconnectSheet from './src/components/erp/ReconnectSheet';
 import ResearchPrompt from './src/components/research/ResearchPrompt';
 import { syncDailyPlanNotifications, cancelAllReminders, checkSmartAlerts } from './src/utils/notifications';
+import { registerBackgroundSyncAsync } from './src/services/backgroundSync';
 import { getSubjectAttendance } from './src/utils/attendance';
 import useWebViewport from './src/hooks/useWebViewport';
 import { WEB_SHELL_STYLES } from './src/hooks/webShellStyles';
@@ -104,6 +105,13 @@ function AppContent() {
         return () => { sub.remove(); clearTimeout(planTimerRef.current); };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isLoading, state.setupComplete, reminderOn, reminderTime, erpLastSynced, state.timetable, state.timeSlots, state.timetableMeta, state.settings?.semesterEndDate, state.settings?.skipPlan, state.holidays, state.subjects, state.attendanceRecords]);
+
+    // ── Android: background attendance check + smart alerts ───────────
+    useEffect(() => {
+        if (Platform.OS !== 'android' || isLoading) return undefined;
+        const enabled = !!(state.setupComplete && state.settings?.erpConnected && (state.settings?.smartAlertsEnabled !== false));
+        registerBackgroundSyncAsync(enabled).catch(() => {});
+    }, [isLoading, state.setupComplete, state.settings?.erpConnected, state.settings?.smartAlertsEnabled]);
 
     // ── Android: warn the moment a subject crosses the line ───────────
     useEffect(() => {

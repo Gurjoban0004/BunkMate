@@ -149,6 +149,10 @@ export function getSubjectPlannerData(subjectId, state) {
         total,
         percentage,
         target,
+        dl: Number(subject.dl) || 0,
+        ml: Number(subject.ml) || 0,
+        approvedDl: Number(subject.approvedDl) || 0,
+        approvedMl: Number(subject.approvedMl) || 0,
         // Periods in one physical class — 2 for a 2-hour class. Every "how many
         // classes" number downstream depends on this.
         sessionUnits: stats.sessionUnits,

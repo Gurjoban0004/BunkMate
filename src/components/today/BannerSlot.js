@@ -19,7 +19,8 @@ export const BANNER_PRIORITY = {
     deletion:     0,   // account is going away — outranks everything
     reconnect:    1,   // the college signed us out; syncing is paused until tapped
     announcement: 2,   // admin broadcast
-    erpWelcome:   3,   // one-time onboarding; can always wait
+    apkUpdate:    3,   // optional newer APK build available
+    erpWelcome:   4,   // one-time onboarding; can always wait
 };
 
 export function BannerHost({ children }) {

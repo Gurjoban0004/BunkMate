@@ -76,6 +76,15 @@ module.exports = async function handler(req, res) {
 
     let sent = 0, skipped = 0, pruned = 0, failed = 0;
     try {
+        const rollupPromise = (slot === 'morning' && !dryRun)
+            ? Promise.resolve()
+                .then(() => require('./admin-analytics').refreshAdminRollups())
+                .catch((err) => {
+                    console.warn('push-send warmup failed (non-critical):', err.message);
+                    return { error: err.message };
+                })
+            : Promise.resolve(null);
+
         const snap = await adminDb.collectionGroup('push')
             .where('enabled', '==', true)
             .limit(MAX_SUBSCRIPTIONS)
@@ -126,6 +135,7 @@ module.exports = async function handler(req, res) {
             }
         }));
 
+        const warmup = await rollupPromise;
         return res.status(200).json({
             ok: true,
             slot,
@@ -136,6 +146,7 @@ module.exports = async function handler(req, res) {
             skipped,
             pruned,
             failed,
+            ...(warmup ? { warmup } : {}),
         });
     } catch (err) {
         console.error('push-send failed:', err.message);

@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { MaintenanceGate, UpdateGate, RevokedGate } from '../components/common/GateOverlay';
 import BrandLoader from '../components/common/BrandLoader';
 import { getAdminConfig, isAdminUser } from '../services/adminService';
-import { APP_VERSION } from '../config/version';
+import { APP_VERSION, compareVersions } from '../config/version';
 import { startUsagePings, trackScreen } from '../services/usage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -13,16 +13,6 @@ import SetupNavigator from './SetupNavigator';
 import TabNavigator from './TabNavigator';
 import WebNavigator from './WebNavigator';
 import WebTabNavigator from './WebTabNavigator';
-
-function compareVersions(a, b) {
-    const pa = String(a).split('.').map(Number);
-    const pb = String(b).split('.').map(Number);
-    for (let i = 0; i < 3; i++) {
-        if ((pa[i] || 0) < (pb[i] || 0)) return -1;
-        if ((pa[i] || 0) > (pb[i] || 0)) return 1;
-    }
-    return 0;
-}
 
 export default function AppNavigator() {
     const { state, isLoading } = useApp();

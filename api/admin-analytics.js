@@ -40,6 +40,7 @@
  *   downtime          — live college outages inferred from sync telemetry
  */
 
+const crypto = require('crypto');
 const { setCorsHeaders, decodeSessionRollNumber, getClientIp } = require('./_session-utils');
 const { studentPhotoUrl } = require('./_student-photo');
 const { tooManyAttempts } = require('./_rate-limit');
@@ -416,6 +417,8 @@ async function computeLoginEvents() {
             studentName: v.studentName || null,
             outcome: v.outcome || 'unknown',
             method: v.method || 'password',
+            errorCode: v.errorCode || null,
+            errorStage: v.errorStage || null,
             at: finiteMillis(v.at),
             deviceId: v.deviceId ? String(v.deviceId).slice(0, 8) : null,
             ipHash: v.ipHash || null,
@@ -430,17 +433,28 @@ async function computeLoginEvents() {
     const succeeded = (e) => e.outcome === 'trusted' || e.outcome === 'otp-verified';
 
     const byOutcome = {};
-    events.forEach((e) => { byOutcome[e.outcome] = (byOutcome[e.outcome] || 0) + 1; });
+    const byErrorCode = {};
+    const byStage = {};
+    events.forEach((e) => {
+        byOutcome[e.outcome] = (byOutcome[e.outcome] || 0) + 1;
+        if (e.outcome === 'rejected' || e.outcome === 'error' || e.errorCode) {
+            const code = e.errorCode || (e.outcome === 'rejected' ? 'REJECTED' : 'UPSTREAM_ERROR');
+            byErrorCode[code] = (byErrorCode[code] || 0) + 1;
+            if (e.errorStage) byStage[e.errorStage] = (byStage[e.errorStage] || 0) + 1;
+        }
+    });
 
     const todays = events.filter((e) => e.at && e.at >= startOfToday);
     return {
         events: events.slice(0, 200),
         total: events.length,
         byOutcome,
+        byErrorCode,
+        byStage,
         loginsToday: todays.filter(succeeded).length,
         studentsToday: new Set(todays.filter(succeeded).map((e) => e.rollNumber)).size,
         logins24h: events.filter((e) => e.at && now - e.at <= DAY && succeeded(e)).length,
-        failed24h: events.filter((e) => e.at && now - e.at <= DAY && e.outcome === 'rejected').length,
+        failed24h: events.filter((e) => e.at && now - e.at <= DAY && (e.outcome === 'rejected' || e.outcome === 'error')).length,
     };
 }
 
@@ -851,6 +865,45 @@ function metricParams(metric, body) {
     return { params: {}, key: metric };
 }
 
+const WARMUP_METRICS = [
+    'overview',
+    'userRoster',
+    'subjectDifficulty',
+    'bunkCulture',
+    'batchDistribution',
+    'endpointHealth',
+    'sessionEvents',
+    'parserFailures',
+    'loginEvents',
+];
+
+function isCronAuthorized(req) {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) return false;
+    const expected = Buffer.from(`Bearer ${secret}`);
+    const given = Buffer.from(String(req.headers?.authorization || ''));
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
+
+/**
+ * Pre-compute and cache the heavy dashboard rollups on one shared people +
+ * syncs scan so the Admin tab loads instantaneously from cache.
+ */
+async function refreshAdminRollups(ctx = {}) {
+    const startedAt = Date.now();
+    await Promise.all([
+        loadPeople({ includeAttendanceRecords: true }, ctx).catch(() => {}),
+        recentSyncs(Date.now() - 7 * DAY, ctx).catch(() => {}),
+    ]);
+    const warmed = [];
+    await Promise.all(WARMUP_METRICS.map(async (m) => {
+        const data = await METRIC_HANDLERS[m]({}, ctx);
+        await setCache(m, data);
+        warmed.push(m);
+    }));
+    return { warmed, ms: Date.now() - startedAt };
+}
+
 module.exports = async function handler(req, res) {
     setCorsHeaders(res, req);
     if (req.method === 'OPTIONS') return res.status(204).end();
@@ -858,6 +911,23 @@ module.exports = async function handler(req, res) {
 
     const body = req.body || {};
     const { token, metric, forceRefresh } = body;
+
+    if (metric === 'warmup') {
+        const rollNumber = token ? decodeSessionRollNumber(token) : null;
+        const isAdmin = !!rollNumber && isAdminRoll(rollNumber);
+        const isCron = isCronAuthorized(req);
+        if (!isAdmin && !isCron) return res.status(403).json({ error: 'Unauthorized' });
+        if (isAdmin && !isCron) {
+            if (await tooManyAttempts(res, 'admin-analytics-ip', getClientIp(req), IP_POLICY)) return;
+        }
+        try {
+            const summary = await refreshAdminRollups({});
+            return res.status(200).json({ ok: true, ...summary });
+        } catch (err) {
+            console.error('Analytics warmup failed:', err);
+            return res.status(500).json({ error: `Failed to warm rollups: ${err.message}` });
+        }
+    }
 
     const rollNumber = decodeSessionRollNumber(token);
     if (!rollNumber || !isAdminRoll(rollNumber)) return res.status(403).json({ error: 'Unauthorized' });
@@ -926,3 +996,4 @@ module.exports = async function handler(req, res) {
 module.exports.METRICS = METRIC_HANDLERS;
 module.exports.metricParams = metricParams;
 module.exports.isRealRoll = isRealRoll;
+module.exports.refreshAdminRollups = refreshAdminRollups;

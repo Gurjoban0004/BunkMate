@@ -59,6 +59,7 @@ const getDefaultConfig = () => ({
     maintenanceMode: false,
     maintenanceMessage: 'Scheduled upgrades in progress.',
     minVersion: '2.0.0',
+    latestVersion: '2.2.0',
     updateUrl: '',
     apiBaseUrl: '',
     featureFlags: {

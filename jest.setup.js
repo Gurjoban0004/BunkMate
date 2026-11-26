@@ -69,6 +69,39 @@ jest.mock('expo', () => ({
   registerRootComponent: jest.fn(),
 }));
 
+// Native connectivity, background fetch, task manager, and OTA updates
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: {
+    fetch: jest.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+    addEventListener: jest.fn(() => jest.fn()),
+  },
+}));
+
+jest.mock('expo-task-manager', () => ({
+  defineTask: jest.fn(),
+  isTaskDefined: jest.fn(() => false),
+  isTaskRegisteredAsync: jest.fn(async () => false),
+}));
+
+jest.mock('expo-background-fetch', () => ({
+  BackgroundFetchStatus: { Restricted: 1, Denied: 2, Available: 3 },
+  BackgroundFetchResult: { NoData: 1, NewData: 2, Failed: 3 },
+  getStatusAsync: jest.fn(async () => 3),
+  registerTaskAsync: jest.fn(async () => {}),
+  unregisterTaskAsync: jest.fn(async () => {}),
+}));
+
+jest.mock('expo-updates', () => ({
+  isEnabled: false,
+  channel: '',
+  runtimeVersion: null,
+  updateId: null,
+  checkForUpdateAsync: jest.fn(async () => ({ isAvailable: false })),
+  fetchUpdateAsync: jest.fn(async () => ({ isNew: false })),
+  reloadAsync: jest.fn(async () => {}),
+}));
+
 // Mock window and navigator for network tests
 global.window = {
   addEventListener: jest.fn(),

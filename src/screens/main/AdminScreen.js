@@ -79,6 +79,20 @@ const OUTCOME_TONE = {
     error: COLORS.danger,
 };
 
+const ERROR_CODE_COPY = {
+    INVALID_CREDENTIALS: 'Wrong ID or password',
+    PORTAL_UNREACHABLE: 'College unreachable',
+    HTML_RESPONSE: 'Portal returned HTML page',
+    OTP_EXPIRED: 'OTP expired',
+    OTP_LOCKOUT_WARNING: 'OTP attempt lockout',
+    INVALID_OTP: 'Wrong OTP entered',
+    RATE_LIMITED: 'Rate limited',
+    SESSION_EXPIRED: 'Session expired',
+    MISSING_TOKEN: 'Missing token from portal',
+    REJECTED: 'Rejected by portal',
+    UPSTREAM_ERROR: 'Portal error',
+};
+
 const TZ = 'Asia/Kolkata';
 const DAY = 86400000;
 
@@ -299,6 +313,7 @@ export default function AdminScreen() {
     const [configError, setConfigError] = useState(null);
     const [flags, setFlags] = useState({});
     const [minVersion, setMinVersion] = useState('');
+    const [latestVersion, setLatestVersion] = useState('');
     const [updateUrl, setUpdateUrl] = useState('');
     const [maintMode, setMaintMode] = useState(false);
     const [maintMsg, setMaintMsg] = useState('');
@@ -347,6 +362,7 @@ export default function AdminScreen() {
             setConfig(c);
             setFlags(c.featureFlags || {});
             setMinVersion(c.minVersion || '2.0.0');
+            setLatestVersion(c.latestVersion || '2.2.0');
             setUpdateUrl(c.updateUrl || '');
             setMaintMode(!!c.maintenanceMode);
             setMaintMsg(c.maintenanceMessage || '');
@@ -433,12 +449,18 @@ export default function AdminScreen() {
 
     const handlePublishVersion = async () => {
         const version = minVersion.trim();
+        const latest = latestVersion.trim();
         const link = updateUrl.trim();
-        if (!/^\d+\.\d+\.\d+$/.test(version)) return showAlert('Invalid version', 'Use three numbers, like 2.1.0.');
+        if (!/^\d+\.\d+\.\d+$/.test(version)) return showAlert('Invalid minimum version', 'Use three numbers, like 2.1.0.');
+        if (latest && !/^\d+\.\d+\.\d+$/.test(latest)) return showAlert('Invalid latest version', 'Use three numbers, like 2.2.0.');
         if (link && !/^https:\/\/\S+$/.test(link)) return showAlert('Invalid link', 'The download link must start with https://');
-        const body = `Everyone below v${version} will be blocked until they update.${link ? '' : ' There is no download link, so the block screen will have no button.'}`;
-        if (!await confirmAction('Publish version gate?', body, 'Publish')) return;
-        await run(() => updateAdminConfig(roll, { minVersion: version, updateUrl: link }), 'Version gate updated');
+        const body = `Everyone below v${version} will be blocked until they update.${latest ? ` Students below v${latest} see a soft update banner.` : ''}${link ? '' : ' There is no download link, so the block screen will have no button.'}`;
+        if (!await confirmAction('Publish version settings?', body, 'Publish')) return;
+        await run(() => updateAdminConfig(roll, {
+            minVersion: version,
+            ...(latest ? { latestVersion: latest } : {}),
+            updateUrl: link,
+        }), 'Version settings updated');
     };
 
     const handleToggleMaintenance = async (val) => {
@@ -705,11 +727,37 @@ export default function AdminScreen() {
                                             <Kpi label="LOGINS 24H" value={logins.data.logins24h} />
                                             <Kpi label="FAILED 24H" value={logins.data.failed24h} tone={logins.data.failed24h > 0 ? 'warn' : 'good'} />
                                         </View>
+                                        {(() => {
+                                            const errorEntries = Object.entries(logins.data.byErrorCode || {}).sort((a, b) => b[1] - a[1]);
+                                            const errorMax = errorEntries[0]?.[1] || 0;
+                                            const stageEntries = Object.entries(logins.data.byStage || {}).sort((a, b) => b[1] - a[1]);
+                                            if (errorEntries.length === 0) return null;
+                                            return (
+                                                <View style={{ marginTop: SPACING.md, marginBottom: SPACING.xs }}>
+                                                    <Text style={styles.subSectionLabel}>FAILURE BREAKDOWN</Text>
+                                                    {errorEntries.map(([code, count]) => (
+                                                        <Bar
+                                                            key={code}
+                                                            label={ERROR_CODE_COPY[code] || code}
+                                                            value={count}
+                                                            maxVal={errorMax}
+                                                            color={COLORS.danger}
+                                                            right={`${count}`}
+                                                        />
+                                                    ))}
+                                                    {stageEntries.length > 0 && (
+                                                        <View style={styles.chipRow}>
+                                                            {stageEntries.map(([st, count]) => <Chip key={st} text={`${st}: ${count}`} />)}
+                                                        </View>
+                                                    )}
+                                                </View>
+                                            );
+                                        })()}
                                         {logins.data.events.length === 0 ? <Empty>No sign-in attempts recorded yet.</Empty>
                                             : logins.data.events.slice(0, 40).map((e) => personLine({
                                                 key: e.id, rollNumber: e.rollNumber, fallback: e.studentName,
                                                 dot: <View style={[styles.outcomeDot, { backgroundColor: OUTCOME_TONE[e.outcome] || COLORS.textMuted }]} />,
-                                                sub: `${OUTCOME_COPY[e.outcome] || e.outcome}${e.platform ? ` · ${e.platform}` : ''} · ${e.rollNumber}`,
+                                                sub: `${OUTCOME_COPY[e.outcome] || e.outcome}${e.errorCode ? ` (${ERROR_CODE_COPY[e.errorCode] || e.errorCode}${e.errorStage ? ` · ${e.errorStage}` : ''})` : ''}${e.platform ? ` · ${e.platform}` : ''} · ${e.rollNumber}`,
                                                 right: fmtWhen(e.at),
                                             }))}
                                     </>
@@ -968,10 +1016,11 @@ export default function AdminScreen() {
                                 ))}
                         </Panel>
 
-                        <Panel icon="shield" title="Minimum version" accent={COLORS.warning} statusText={`v${config?.minVersion || '—'}`}>
-                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>REQUIRED VERSION</Text><TextInput style={styles.input} value={minVersion} onChangeText={setMinVersion} placeholder="e.g. 2.1.0" placeholderTextColor={COLORS.textMuted} /></View>
-                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>DOWNLOAD LINK ON THE BLOCK SCREEN</Text><TextInput style={styles.input} value={updateUrl} onChangeText={setUpdateUrl} placeholder="https://…" placeholderTextColor={COLORS.textMuted} autoCapitalize="none" /></View>
-                            <TouchableOpacity style={styles.actionBtn} onPress={handlePublishVersion} activeOpacity={0.8}><Text style={styles.actionBtnText}>Publish version gate</Text></TouchableOpacity>
+                        <Panel icon="shield" title="App versions" accent={COLORS.warning} statusText={`min v${config?.minVersion || '—'} · new v${config?.latestVersion || '—'}`}>
+                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>MINIMUM REQUIRED VERSION (HARD GATE)</Text><TextInput style={styles.input} value={minVersion} onChangeText={setMinVersion} placeholder="e.g. 2.1.0" placeholderTextColor={COLORS.textMuted} /></View>
+                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>LATEST APK VERSION (SOFT BANNER)</Text><TextInput style={styles.input} value={latestVersion} onChangeText={setLatestVersion} placeholder="e.g. 2.2.0" placeholderTextColor={COLORS.textMuted} /></View>
+                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>DOWNLOAD / UPDATE LINK</Text><TextInput style={styles.input} value={updateUrl} onChangeText={setUpdateUrl} placeholder="https://…" placeholderTextColor={COLORS.textMuted} autoCapitalize="none" /></View>
+                            <TouchableOpacity style={styles.actionBtn} onPress={handlePublishVersion} activeOpacity={0.8}><Text style={styles.actionBtnText}>Publish version settings</Text></TouchableOpacity>
                         </Panel>
 
                         <Panel icon="wrench" title="Maintenance mode" accent={maintMode ? COLORS.danger : COLORS.success} statusText={maintMode ? 'ON' : 'off'}>

@@ -183,8 +183,14 @@ async function dataCall(endpoint, body) {
     return result;
 }
 
-export async function erpFetchAttendance(token, persistentToken = null) {
-    return dataCall('/api/erp-attendance', { token, persistentToken });
+export async function erpFetchAttendance(token, persistentToken = null, { preferCache = false, includeLeaves = false, force = false } = {}) {
+    return dataCall('/api/erp-attendance', {
+        token,
+        persistentToken,
+        ...(preferCache ? { preferCache: true } : {}),
+        ...(includeLeaves ? { includeLeaves: true } : {}),
+        ...(force ? { force: true } : {}),
+    });
 }
 
 export async function erpFetchCalendar(token, persistentToken = null) {

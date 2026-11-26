@@ -372,3 +372,28 @@ export function calculateOverallPercentage(state) {
 
     return calculatePercentage(totalAttended, totalUnits);
 }
+
+/**
+ * Format compact Duty Leave (DL) / Medical Leave (ML) indicators from a
+ * subject record so list rows and detail summaries share one presentation.
+ */
+export function getSubjectLeaveChips(subject) {
+    const dl = Math.max(0, Number(subject?.dl) || 0);
+    const ml = Math.max(0, Number(subject?.ml) || 0);
+    const approvedDl = Math.max(0, Number(subject?.approvedDl) || 0);
+    const approvedMl = Math.max(0, Number(subject?.approvedMl) || 0);
+    const chips = [];
+
+    if (dl > 0 || approvedDl > 0) {
+        const count = dl || approvedDl;
+        const suffix = approvedDl > 0 && dl > 0 && approvedDl !== dl ? ` · ${approvedDl} appr.` : approvedDl > 0 && dl === 0 ? ' appr.' : '';
+        chips.push({ type: 'DL', count, approved: approvedDl, shortLabel: `${count} DL`, detailLabel: `${count} Duty Leave${suffix}` });
+    }
+    if (ml > 0 || approvedMl > 0) {
+        const count = ml || approvedMl;
+        const suffix = approvedMl > 0 && ml > 0 && approvedMl !== ml ? ` · ${approvedMl} appr.` : approvedMl > 0 && ml === 0 ? ' appr.' : '';
+        chips.push({ type: 'ML', count, approved: approvedMl, shortLabel: `${count} ML`, detailLabel: `${count} Medical Leave${suffix}` });
+    }
+
+    return { dl, ml, approvedDl, approvedMl, chips, hasAny: chips.length > 0 };
+}

@@ -333,6 +333,10 @@ export function appReducer(state, action) {
                         source:          'erp',
                         lastUpdated:     now,
                         ...(update.erpSubjectId && !sub.erpSubjectId ? { erpSubjectId: update.erpSubjectId } : {}),
+                        ...(Number.isFinite(update.dl) ? { dl: update.dl } : {}),
+                        ...(Number.isFinite(update.ml) ? { ml: update.ml } : {}),
+                        ...(Number.isFinite(update.approvedDl) ? { approvedDl: update.approvedDl } : {}),
+                        ...(Number.isFinite(update.approvedMl) ? { approvedMl: update.approvedMl } : {}),
                     };
                 }),
             };

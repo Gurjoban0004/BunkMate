@@ -32,7 +32,7 @@ const ANN_ID_RE = /^ann-\d{10,16}$/;
 const ANN_TYPES = ['info', 'warning', 'danger'];
 const HTTPS_RE = /^https:\/\/[^\s]{1,500}$/;
 
-const ALLOWED_CONFIG = ['maintenanceMode', 'maintenanceMessage', 'minVersion', 'updateUrl', 'apiBaseUrl', 'featureFlags'];
+const ALLOWED_CONFIG = ['maintenanceMode', 'maintenanceMessage', 'minVersion', 'latestVersion', 'updateUrl', 'apiBaseUrl', 'featureFlags'];
 const REAL_ROLL = /^\d{6,}$/;
 const PURGE_BATCH = 300;   // per call; the panel shows what is left and can be pressed again
 const ALLOWED_FLAGS = ['autoSync', 'calendarSync'];
@@ -58,10 +58,11 @@ function validateConfig(payload) {
             case 'maintenanceMessage':
                 updates.maintenanceMessage = cleanString(value, 500);
                 break;
-            case 'minVersion': {
+            case 'minVersion':
+            case 'latestVersion': {
                 const version = cleanString(value, 16);
-                if (!/^\d+\.\d+\.\d+$/.test(version)) return { error: 'minVersion must look like 2.1.0' };
-                updates.minVersion = version;
+                if (!/^\d+\.\d+\.\d+$/.test(version)) return { error: `${key} must look like 2.1.0` };
+                updates[key] = version;
                 break;
             }
             case 'updateUrl':
