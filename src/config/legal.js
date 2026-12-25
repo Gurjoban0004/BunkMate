@@ -95,7 +95,7 @@ export const PRIVACY = {
         {
             heading: 'Optional Circles',
             body:
-                'Joining shares your alias and matching class decisions with approved members. Invite holders can preview aliases. Presence stores your group memberships, class times, goals and choices to compare schedules. Percentages are optional. Pause to prevent new reads once confirmed online. Other people can keep screenshots.',
+                'Joining shares your alias and matching class decisions with approved members. Invite holders can preview aliases. Presence stores your group memberships, class times, goals and choices to compare schedules. You can separately share percentages and a list of selected subjects with their names, codes, attendance counts and percentages. The list starts private. New members reset existing list permissions. Pausing blocks new reads once confirmed online. Other people can keep screenshots.',
         },
         {
             heading: 'Research data',

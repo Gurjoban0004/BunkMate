@@ -1,6 +1,6 @@
 # Presence | Implementation plan
 
-**20 December 2026 · Android and PWA · Planning only**
+**20 December 2026 · Android and PWA · Original plan**
 **Baseline** v2.2.0 at `d0fc846` and the `v2.1.0` Git tag. Joban reports 113 users and expects at most 1,000 over the product's lifetime. Daily activity and peak concurrency remain unmeasured.
 
 **Product promise** A student can open Presence between lectures and answer “Can I miss this class?” in under ten seconds. With friends, they can answer “Can we all miss it?” without exchanging screenshots or giving up control of private records.
@@ -10,6 +10,15 @@
 **How to use this document** Each unchecked item is proposed work. The release numbers, limits, timelines and targets are planning choices. Confirm them before committing to a public release. No implementation, access-policy changes or deployment are part of this document.
 
 [Release sequence](#release-sequence) · [Evidence](#evidence) · [Attendance](#attendance) · [Security and privacy](#security-and-privacy) · [Circles](#circles) · [Experience](#experience) · [Android migration](#android-migration) · [Stack decision](#stack-decision) · [Verification](#verification) · [Later work](#later-work)
+
+## Private pilot · 25 December 2026
+
+Presence 2.3.0 supports the Circles pilot on Android and the PWA. The milestones below are the original proposal. Keep the semester announcement in draft until the owner requests it.
+
+- Access comes from the signed college session. Vercel holds the tester list in the sensitive production variable `CIRCLES_PILOT_ROLLS` alongside the existing single admin. Keep account identifiers out of source, logs and client configuration. To stop new reads, set `CIRCLES_ENABLED=false` and redeploy.
+- Members can share a list of current subjects or select individual ones. The list starts private. A new member joining clears existing members’ list grants. New subject codes require fresh consent. An open detail screen refreshes every 10 seconds and expires after 15 seconds without a response. Attendance data at least 24 hours old stays hidden.
+- Before widening access, test a PWA and an Android phone with separate accounts. Create a duo, approve the request, share one subject, confirm counts and percentages, then pause, resume, go offline and leave. Confirm the other phone loses access. Test background notifications and a cold restart after an Android update.
+- Existing 2.3.0 installs can fetch compatible updates on launch. Android installs without OTA support need the signed upgrade from [the update page](https://presence.runs-on.dev/update). Keep the existing installation in place.
 
 ## Release sequence
 

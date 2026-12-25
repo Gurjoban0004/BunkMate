@@ -650,52 +650,42 @@ const SettingsScreen = ({ navigation, route }) => {
                             </View>
                         </View>
                     </>}
-                    {page === 'about' && <>
+                    {page === 'about' && <View style={styles.section}>
                         <View style={styles.aboutContainer}>
                             <Text style={styles.appName}>Presence</Text>
                             <Text style={styles.version}>
                                 v{APP_VERSION}{otaChannel ? ` · ${otaChannel}` : ''}
-                                {updatesMod?.isEnabled && updatesMod.runtimeVersion ? ` · ${updatesMod.runtimeVersion.slice(0, 8)} / ${updatesMod.updateId?.slice(0, 8) || 'built-in'}` : ''}
                             </Text>
-                            <View style={styles.legalRow}>
-                                <TouchableOpacity onPress={() => setLegalDoc('terms')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                    <Text style={styles.legalLink}>Terms of Use</Text>
-                                </TouchableOpacity>
-                                <Text style={styles.legalDot}>·</Text>
-                                <TouchableOpacity onPress={() => setLegalDoc('privacy')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                    <Text style={styles.legalLink}>Privacy</Text>
-                                </TouchableOpacity>
-                                    {Platform.OS !== 'web' && (
-                                    <>
-                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleCheckOtaUpdate} disabled={checkingOta} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                            <Text style={styles.legalLink}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
-                                        </TouchableOpacity>
-                                    </>
-                                )}
-                                {errorCrumbs.length > 0 && (
-                                    <>
-                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleViewDiagnostics} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                            <Text style={styles.legalLink}>Diagnostics ({errorCrumbs.length})</Text>
-                                        </TouchableOpacity>
-                                    </>
-                                )}
                         </View>
-                                {Platform.OS !== 'web' && (
-                                    <>
-                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleCheckOtaUpdate} disabled={checkingOta} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                            <Text style={styles.legalLink}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
-                                        </TouchableOpacity>
-                                    </>
-                                )}
-                                {errorCrumbs.length > 0 && (
-                                    <>
-                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleViewDiagnostics} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                            <Text style={styles.legalLink}>Diagnostics ({errorCrumbs.length})</Text>
-                                        </TouchableOpacity>
-                                    </>
-                                )}
+                        <View style={styles.cardGroup}>
+                            {Platform.OS === 'android' && <>
+                                <TouchableOpacity style={styles.groupItem} onPress={handleCheckOtaUpdate}
+                                    disabled={checkingOta} accessibilityRole="button">
+                                    <View style={styles.settingInfo}>
+                                        <Text style={styles.cardTitle}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
+                                        {updatesMod?.isEnabled && <Text style={styles.cardDescription}>
+                                            {updatesMod.updateId ? 'Installed update · ' + updatesMod.updateId.slice(0,8) : 'Original installation'}
+                                        </Text>}
+                                    </View>
+                                    <Text style={styles.chevron}>›</Text>
+                                </TouchableOpacity>
+                                <View style={styles.divider} />
+                            </>}
+                            <TouchableOpacity style={styles.groupItem} onPress={() => setLegalDoc('terms')} accessibilityRole="link">
+                                <Text style={styles.linkText}>Terms of Use</Text><Text style={styles.chevron}>›</Text>
+                            </TouchableOpacity>
+                            <View style={styles.divider} />
+                            <TouchableOpacity style={styles.groupItem} onPress={() => setLegalDoc('privacy')} accessibilityRole="link">
+                                <Text style={styles.linkText}>Privacy</Text><Text style={styles.chevron}>›</Text>
+                            </TouchableOpacity>
+                            {errorCrumbs.length > 0 && <>
+                                <View style={styles.divider} />
+                                <TouchableOpacity style={styles.groupItem} onPress={handleViewDiagnostics} accessibilityRole="button">
+                                    <Text style={styles.linkText}>Diagnostics ({errorCrumbs.length})</Text><Text style={styles.chevron}>›</Text>
+                                </TouchableOpacity>
+                            </>}
                         </View>
-                    </>}
+                    </View>}
                 </View>
                 <LegalSheet doc={legalDoc} onClose={() => setLegalDoc(null)} />
             </TabScrollView>
@@ -1005,12 +995,9 @@ const getStyles = () => StyleSheet.create({
         fontSize: FONT_SIZES.xs,
         color: COLORS.textSecondary,
     },
-    aboutContainer: { alignItems: 'center', marginTop: SPACING.lg },
+    aboutContainer: { alignItems: 'center', marginVertical: SPACING.lg },
     appName: { fontSize: FONT_SIZES.md, fontWeight: '700', color: COLORS.textMuted },
     version: { fontSize: FONT_SIZES.xs, color: COLORS.textMuted, marginTop: 4 },
-    legalRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: SPACING.sm },
-    legalLink: { fontSize: FONT_SIZES.xs, color: COLORS.primary, textDecorationLine: 'underline' },
-    legalDot: { fontSize: FONT_SIZES.xs, color: COLORS.textMuted },
 
     // Sync button styles
     syncButton: {
