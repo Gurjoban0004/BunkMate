@@ -102,15 +102,9 @@ describe('POST /api/research', () => {
         expect(mockDeletes).toHaveLength(0);
     });
 
-    it('records a reason from the fixed list', async () => {
+    it('rejects reason collection from older builds', async () => {
         const res = await post({ researchId: UUID, action: 'reason', d: '2026-08-12', s: '24CSE0317', r: 'slept_in' });
-        expect(res.statusCode).toBe(200);
-        expect(mockWrites[0].data.reasons.__arrayUnion[0]).toEqual({ d: '2026-08-12', s: '24CSE0317', r: 'slept_in' });
-    });
-
-    it('refuses a free-text reason', async () => {
-        const res = await post({ researchId: UUID, action: 'reason', d: '2026-08-12', s: '24CSE0317', r: 'overslept lol' });
-        expect(res.statusCode).toBe(400);
+        expect(res.statusCode).toBe(410);
         expect(mockWrites).toHaveLength(0);
     });
 

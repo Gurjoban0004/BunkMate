@@ -166,6 +166,8 @@ const SubjectsScreen = ({ navigation }) => {
                         ].map(tab => (
                             <TouchableOpacity
                                 key={tab.key}
+                                accessibilityRole="tab"
+                                accessibilityState={{ selected: viewMode === tab.key }}
                                 style={[styles.toggleTab, viewMode === tab.key && styles.toggleTabActive]}
                                 onPress={() => switchView(tab.key)}
                                 activeOpacity={0.8}
@@ -294,7 +296,7 @@ const getStyles = () => StyleSheet.create({
         borderColor: PAPER.line,
     },
     toggleTab: {
-        flex: 1,
+        flex: 1, minHeight: 44, justifyContent: 'center',
         paddingVertical: 10,
         alignItems: 'center',
         borderRadius: BORDER_RADIUS.sm,

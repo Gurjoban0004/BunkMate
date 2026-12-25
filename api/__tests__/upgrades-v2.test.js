@@ -282,7 +282,7 @@ describe('Area 3 — Admin failure breakdown, morning rollup, push-send hook & c
         jest.doMock('../_firebase-admin', () => ({
             adminDb: {
                 doc: () => ({ get: async () => ({ exists: false }) }),
-                collectionGroup: () => ({ where: () => ({ limit: () => ({ get: async () => ({ forEach: () => {} }) }) }) }),
+                collectionGroup: () => ({ limit: () => ({ get: async () => ({ forEach: () => {} }) }) }),
             },
         }));
         jest.doMock('../admin-analytics', () => ({ refreshAdminRollups: refreshMock }));

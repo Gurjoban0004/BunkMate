@@ -162,3 +162,13 @@ test('recovering then dropping again cannot send a second below-goal alert on th
     await checkSmartAlerts(input, dispatch, getSubjectAttendance);
     expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
 });
+
+test('granted permission does not prompt again and stale future plans do not encourage skipping', async () => {
+    const s = state();
+    s.settings.erpConnected = true;
+    s.settings.lastErpSync = '2026-10-01T00:00:00Z';
+    expect(await requestNotificationPermission()).toBe(true);
+    await syncDailyPlanNotifications(s);
+    expect(Notifications.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(Notifications.scheduleNotificationAsync.mock.calls[0][0].content.body).toContain('refresh');
+});

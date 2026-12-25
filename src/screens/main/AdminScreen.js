@@ -17,6 +17,8 @@ import {
     publishAnnouncement, deleteAnnouncement,
     getRevokedUsers, revokeUser, unrevokeUser, listAuditLog, purgeUnfinishedSignups,
 } from '../../services/adminApi';
+import { validApk } from '../../../shared/androidRelease';
+import { compareVersions } from '../../config/version';
 import { showAlert, confirmAction } from '../../utils/alert';
 import { formatRelativeTime } from '../../utils/dateHelpers';
 
@@ -361,8 +363,8 @@ export default function AdminScreen() {
             const c = await getAdminConfig();
             setConfig(c);
             setFlags(c.featureFlags || {});
-            setMinVersion(c.minVersion || '2.0.0');
-            setLatestVersion(c.latestVersion || '2.2.0');
+            setMinVersion(c.minAndroidVersion || '0.0.0');
+            setLatestVersion(c.latestVersion || '2.3.0');
             setUpdateUrl(c.updateUrl || '');
             setMaintMode(!!c.maintenanceMode);
             setMaintMsg(c.maintenanceMessage || '');
@@ -453,11 +455,13 @@ export default function AdminScreen() {
         const link = updateUrl.trim();
         if (!/^\d+\.\d+\.\d+$/.test(version)) return showAlert('Invalid minimum version', 'Use three numbers, like 2.1.0.');
         if (latest && !/^\d+\.\d+\.\d+$/.test(latest)) return showAlert('Invalid latest version', 'Use three numbers, like 2.2.0.');
-        if (link && !/^https:\/\/\S+$/.test(link)) return showAlert('Invalid link', 'The download link must start with https://');
-        const body = `Everyone below v${version} will be blocked until they update.${latest ? ` Students below v${latest} see a soft update banner.` : ''}${link ? '' : ' There is no download link, so the block screen will have no button.'}`;
+        if (!validApk(latest,link) || compareVersions(version,latest) > 0) {
+            return showAlert('Check Android release', 'Use the matching versioned GitHub release APK. The minimum cannot exceed the latest version.');
+        }
+        const body = 'Compatible Android clients below ' + version + ' will require an update. Older builds may ignore this setting. Confirm the signed in-place upgrade was tested.';
         if (!await confirmAction('Publish version settings?', body, 'Publish')) return;
         await run(() => updateAdminConfig(roll, {
-            minVersion: version,
+            minAndroidVersion: version,
             ...(latest ? { latestVersion: latest } : {}),
             updateUrl: link,
         }), 'Version settings updated');
@@ -525,6 +529,9 @@ export default function AdminScreen() {
     // ── Derived ──────────────────────────────────────────────────
     const revokedSet = useMemo(() => new Set((revoked.data || []).map((r) => r.rollNumber)), [revoked.data]);
     const students = roster.data?.users || [];
+    const android = students.filter(s => s.platform === 'android' && Number(s.lastActive) >= Date.now() - 30 * 86400000);
+    const knownAndroid = android.filter(s => /^\d+\.\d+\.\d+$/.test(s.version || ''));
+    const behind = knownAndroid.filter(s => compareVersions(s.version, config?.latestVersion) < 0).length;
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
         return students.filter((u) => (!q || `${u.rollNumber} ${u.studentName || ''} ${u.batchGroup || ''}`.toLowerCase().includes(q))
@@ -1016,10 +1023,16 @@ export default function AdminScreen() {
                                 ))}
                         </Panel>
 
-                        <Panel icon="shield" title="App versions" accent={COLORS.warning} statusText={`min v${config?.minVersion || '—'} · new v${config?.latestVersion || '—'}`}>
-                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>MINIMUM REQUIRED VERSION (HARD GATE)</Text><TextInput style={styles.input} value={minVersion} onChangeText={setMinVersion} placeholder="e.g. 2.1.0" placeholderTextColor={COLORS.textMuted} /></View>
+                        <Panel icon="shield" title="App versions" accent={COLORS.warning} statusText={`min v${config?.minAndroidVersion || '—'} · new v${config?.latestVersion || '—'}`}>
+                            <Text style={styles.inputLabel}>Android · last seen within 30 days</Text>
+                            <View style={{ flexDirection:'row', flexWrap:'wrap', gap:6 }}>
+                                <Chip text={android.length + ' active'} />
+                                <Chip text={behind + ' below latest'} />
+                                <Chip text={(android.length - knownAndroid.length) + ' unknown version'} />
+                            </View>
+                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>ANDROID MINIMUM · 0.0.0 TO DISABLE</Text><TextInput style={styles.input} value={minVersion} onChangeText={setMinVersion} placeholder="e.g. 2.1.0" placeholderTextColor={COLORS.textMuted} /></View>
                             <View style={styles.inputGroup}><Text style={styles.inputLabel}>LATEST APK VERSION (SOFT BANNER)</Text><TextInput style={styles.input} value={latestVersion} onChangeText={setLatestVersion} placeholder="e.g. 2.2.0" placeholderTextColor={COLORS.textMuted} /></View>
-                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>DOWNLOAD / UPDATE LINK</Text><TextInput style={styles.input} value={updateUrl} onChangeText={setUpdateUrl} placeholder="https://…" placeholderTextColor={COLORS.textMuted} autoCapitalize="none" /></View>
+                            <View style={styles.inputGroup}><Text style={styles.inputLabel}>DOWNLOAD / UPDATE LINK</Text><TextInput style={styles.input} value={updateUrl} onChangeText={setUpdateUrl} placeholder="GitHub release APK URL" placeholderTextColor={COLORS.textMuted} autoCapitalize="none" /></View>
                             <TouchableOpacity style={styles.actionBtn} onPress={handlePublishVersion} activeOpacity={0.8}><Text style={styles.actionBtnText}>Publish version settings</Text></TouchableOpacity>
                         </Panel>
 

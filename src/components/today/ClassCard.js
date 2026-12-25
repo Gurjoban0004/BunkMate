@@ -12,7 +12,7 @@ import { getTodayKey, formatTimeRange } from '../../utils/dateHelpers';
  *
  * Styled to ui-lab/today-replica.html's `.now-card`.
  */
-const ClassCard = ({ classInfo, state, isCurrentClass = false }) => {
+const ClassCard = ({ classInfo, state, decision, isCurrentClass = false }) => {
     const styles = getStyles();
     const { subjectId, subjectName, startTime, endTime, units } = classInfo;
 
@@ -30,7 +30,12 @@ const ClassCard = ({ classInfo, state, isCurrentClass = false }) => {
     // the decision for a class that has not happened yet.
     let verdict;
     let verdictTone = 'neutral';
-    if (recorded) {
+    if (decision?.verdict === 'unknown') {
+        verdict = 'Check your register and timetable';
+    } else if (decision) {
+        verdict = decision.safe ? (decision.verdict === 'limit' ? 'At your limit after this class' : 'Within goal after this class') : 'Attend to protect your goal';
+        verdictTone = decision.verdict === 'safe' ? 'good' : 'warn';
+    } else if (recorded) {
         const attendedUnits = Number(todayRecord.attendedUnits ?? (todayRecord.status === 'present' ? todayRecord.units : 0));
         const total = Number(todayRecord.units || 1);
         if (attendedUnits >= total) { verdict = 'Marked present by our college'; verdictTone = 'good'; }

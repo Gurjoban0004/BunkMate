@@ -1,18 +1,8 @@
 /** @jest-environment node */
 
 /**
- * /api/erp-attendance answers with the calendar, and files the research marks.
- *
- * The register page IS the calendar — attendance and calendar used to fetch the
- * exact same URL, parse the same HTML, and each pay a warm-up round trip for the
- * privilege. Attendance now parses it once and ships both, and the client skips
- * /api/erp-calendar whenever `calendar` came back.
- *
- * Two things must hold or the roll-out breaks quietly:
- *   1. the calendar and register totals are in the answer, so the client has
- *      history without a second request;
- *   2. the research write moved here with the parse — if it did not, every
- *      participant's `marks` silently stop arriving while `slots` keep landing.
+ * The response carries the register in one request. Legacy research IDs
+ * must not cause a write.
  */
 
 process.env.ENCRYPTION_SECRET = process.env.ENCRYPTION_SECRET || '0123456789abcdef0123456789abcdef';
@@ -105,7 +95,7 @@ describe('/api/erp-attendance carries the calendar', () => {
         expect(registerFetches).toBe(1);
     });
 
-    test('files the research marks — the write that moved here with the parse', async () => {
+    test('ignores automatic research IDs from legacy clients', async () => {
         const token = session();
         global.fetch = jest.fn(async (url) =>
             (String(url).includes('getAttendanceRegister') ? resp(REGISTER) : resp('')));
@@ -116,16 +106,7 @@ describe('/api/erp-attendance carries the calendar', () => {
             res,
         );
 
-        expect(mockWrites).toHaveLength(1);
-        expect(mockWrites[0].id).toBe(UUID);
-        expect(mockWrites[0].data.consentedAt).toBe('2026-09-07T00:00:00Z');
-        // One mark per register cell, not one per subject-day.
-        expect(mockWrites[0].data.marks).toEqual([
-            { d: '2026-01-19', s: '24MAT0101', p: 1, a: 1 },
-            { d: '2026-01-20', s: '24MAT0101', p: 1, a: 0 },
-            { d: '2026-01-19', s: '24CSE0317', p: 2, a: 1 },
-        ]);
-        expect(mockWrites[0].data.subjects).toHaveLength(2);
+        expect(mockWrites).toHaveLength(0);
     });
 
     test('without a participant UUID nothing is filed, and the answer is unchanged', async () => {

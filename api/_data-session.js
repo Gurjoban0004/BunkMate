@@ -117,7 +117,7 @@ async function openSession(req, res) {
         return answerForDeadSession(res, persistentToken, 'invalid_token');
     }
 
-    if (await blockIfRevoked(res, session.rollNumber)) return null;
+    if (await blockIfRevoked(res, session.rollNumber, session.iat ?? 0)) return null;
     if (await checkRateLimit(res, 'data-session', ticketFingerprint(token), SESSION_POLICY)) return null;
 
     // Liveness heartbeat. Every data endpoint opens its session here, and the

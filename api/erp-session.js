@@ -79,6 +79,8 @@ module.exports = async function handler(req, res) {
     const body = req.body || {};
     const action = cleanString(body.action, 24);
 
+    if (action === 'deleteAccountData') return require('./_account-removal').handleRemoval(req,res);
+    if (action === 'circles') return require('./_circle-handler')(req, res);
     if (action === 'check') {
         const token = cleanString(body.token, 16384);
         if (!token) return res.status(200).json({ valid: false, reason: 'no_token' });
@@ -99,12 +101,12 @@ module.exports = async function handler(req, res) {
 
         // Launch is an app opening even when nothing needs syncing, and it is
         // the one signal APKs from before the usage ping send on every start.
-        const [revocation] = await Promise.all([
-            getRevocation(session.rollNumber),
-            touchActive(session.rollNumber, {
-                ip: getClientIp(req), studentName: session.studentName, studentPhoto: session.studentPhoto, isMock: session.isMock, ...clientMeta(req),
-            }),
-        ]);
+        const revocation = await getRevocation(session.rollNumber, session.iat ?? 0);
+        if (revocation?.unavailable) return res.status(503).json({ error: 'Access check temporarily unavailable' });
+        if (revocation?.closed) return res.status(200).json({valid:false, reason:'invalid_token'});
+        if (!revocation) await touchActive(session.rollNumber, {
+            ip: getClientIp(req), studentName: session.studentName, studentPhoto: session.studentPhoto, isMock: session.isMock, ...clientMeta(req),
+        });
         return res.status(200).json({
             valid: true,
             reason: 'session_available',
@@ -122,8 +124,7 @@ module.exports = async function handler(req, res) {
         } catch {
             return res.status(200).json({ ok: false });
         }
-        // Analytics only: no revocation or rate-limit round trip. recordPing
-        // floors repeats per student and whitelists what it will store.
+        if (await blockIfRevoked(res, session.rollNumber, session.iat ?? 0)) return;
         const ok = await recordPing(session.rollNumber, {
             studentName: session.studentName, isMock: session.isMock, ...clientMeta(req),
         }, body.screens);
@@ -137,7 +138,7 @@ module.exports = async function handler(req, res) {
         const creds = openPersistent(res, persistentToken);
         if (!creds) return;
 
-        if (await blockIfRevoked(res, creds.username)) return;
+        if (await blockIfRevoked(res, creds.username, creds.iat ?? 0)) return;
         if (await tooManyAttempts(res, 'otp-request-ip', getClientIp(req), REQUEST_OTP_IP)) return;
         if (await tooManyAttempts(res, 'otp-request-user', String(creds.username).toLowerCase(), REQUEST_OTP_USER)) return;
 

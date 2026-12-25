@@ -10,28 +10,31 @@ import {
     Platform,
     Modal,
     KeyboardAvoidingView,
-    Switch
+    AppState, Linking, Switch
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS, SPACING, BORDER_RADIUS, FONT_SIZES, SHADOWS, PALETTES, PAPER } from '../../theme/theme';
 import { useApp } from '../../context/AppContext';
 import { clearAppState, saveAppState, deleteUserAccount } from '../../storage/storage';
+import { auth } from '../../config/firebase';
+import { signOut } from 'firebase/auth';
+import { withdrawLegacyResearch } from '../../storage/researchStorage';
+import { circlesEnabled, pauseKey, retryPause } from '../../services/circles';
+import { apiCall } from '../../services/erpService';
 import { clearErpToken } from '../../storage/erpTokenStorage';
 import { showAlert } from '../../utils/alert';
 import PlatformDatePicker from '../../components/common/PlatformDatePicker';
 import PaperScreenHeader from '../../components/common/PaperScreenHeader';
 import { enableWebPush, disableWebPush, isWebPushEnabled } from '../../utils/webPush';
-import { syncDailyPlanNotifications, cancelAllReminders, requestNotificationPermission } from '../../utils/notifications';
+import { syncDailyPlanNotifications, cancelAllReminders, androidPermission, requestNotificationPermission } from '../../utils/notifications';
 import { formatRelativeTime, formatTime } from '../../utils/dateHelpers';
 import { APP_VERSION } from '../../config/version';
 import LegalSheet from '../../components/common/LegalSheet';
 import { downloadAttendanceBackup } from '../../storage/attendanceBackup';
 import { getErrorCrumbs, clearErrorCrumbs } from '../../utils/errorCrumbs';
 
-function getUpdatesModule() {
-    if (Platform.OS === 'web') return null;
-    try { return require('expo-updates'); } catch { return null; }
-}
+import { checkBundle, updatesModule } from '../../services/ota';
+
 const SettingsScreen = ({ navigation }) => {
     const styles = getStyles();
     const { state, dispatch, triggerErpSync, isErpSyncing } = useApp();
@@ -46,12 +49,23 @@ const SettingsScreen = ({ navigation }) => {
         triggerErpSync(true);
     }, [state.subjects, triggerErpSync]);
 
+    const [allowed, setAllowed] = useState(false);
+    const [savingPush, setSavingPush] = useState(false);
     useEffect(() => {
-        if (Platform.OS === 'web') isWebPushEnabled().then(setWebReminderEnabled);
-    }, []);
-
-    // Import Modal State (Removed)
-    // Reset Modal State (Removed)
+        let current = true;
+        const refresh = async () => {
+            if (Platform.OS === 'web') {
+                const enabled = await isWebPushEnabled(state.userId);
+                if (current) setWebReminderEnabled(enabled);
+            } else {
+                const granted = await androidPermission().catch(() => false);
+                if (current) setAllowed(granted);
+            }
+        };
+        refresh();
+        const sub = AppState.addEventListener('change', status => { if (status === 'active') refresh(); });
+        return () => { current = false; sub.remove(); };
+    }, [state.userId]);
 
     // Threshold Editor Modal State
     const [thresholdModalVisible, setThresholdModalVisible] = useState(false);
@@ -89,35 +103,23 @@ const SettingsScreen = ({ navigation }) => {
         setEditingName(false);
     };
 
-    const updatesMod = getUpdatesModule();
+    const updatesMod = updatesModule();
     const otaChannel = updatesMod?.channel ? String(updatesMod.channel) : '';
 
     const handleCheckOtaUpdate = async () => {
         if (checkingOta) return;
-        const Updates = getUpdatesModule();
-        if (!Updates || !Updates.isEnabled || typeof Updates.checkForUpdateAsync !== 'function') {
-            showAlert('Up to date', `Running Presence v${APP_VERSION}. Install newer APKs when prompted on Today.`);
-            return;
-        }
         setCheckingOta(true);
         try {
-            const check = await Updates.checkForUpdateAsync();
-            if (!check?.isAvailable) {
-                showAlert('Up to date', `Presence v${APP_VERSION} has the latest over-the-air bundle.`);
-                return;
-            }
-            const fetched = await Updates.fetchUpdateAsync();
-            if (fetched?.isNew) {
-                showAlert('Update ready', 'Restart Presence now to apply the downloaded update.', [
-                    { text: 'Later', style: 'cancel' },
-                    { text: 'Restart', onPress: () => { Updates.reloadAsync().catch(() => {}); } },
-                ]);
-            }
-        } catch (err) {
-            showAlert('Update check failed', err?.message || 'Could not reach the update server right now.');
-        } finally {
-            setCheckingOta(false);
-        }
+            const status = await checkBundle(true);
+            if (status === 'unsupported') showAlert('APK update needed', 'This build can’t receive automatic updates. Check presence.runs-on.dev/update for the current APK.');
+            else if (status === 'ready') showAlert('Update ready', 'Restart now or use the update next time you launch Presence.', [
+                { text: 'Later', style: 'cancel' },
+                { text: 'Restart', onPress: () => updatesModule().reloadAsync().catch(() => showAlert('Restart manually', 'Close and reopen Presence to finish updating.')) },
+            ]);
+            else showAlert('Up to date', 'No newer compatible update is available.');
+        } catch {
+            showAlert('Update check failed', 'Check your connection and try again. You can keep using Presence.');
+        } finally { setCheckingOta(false); }
     };
 
     const handleViewDiagnostics = () => {
@@ -141,6 +143,14 @@ const SettingsScreen = ({ navigation }) => {
 
 
 
+    const endSession = async () => {
+        await Promise.allSettled([Platform.OS === 'web' ? disableWebPush(state.userId) : cancelAllReminders()]);
+        await Promise.allSettled([auth ? signOut(auth) : Promise.resolve(), clearErpToken(), clearErrorCrumbs()]);
+        await clearAppState();
+        await AsyncStorage.removeItem('userId');
+        dispatch({ type: 'RESET_STATE' });
+    };
+
     const handleLogout = () => {
         // Nothing to write down any more: signing in to our college again, on
         // this phone or any other, lands on the same account.
@@ -153,9 +163,7 @@ const SettingsScreen = ({ navigation }) => {
                     text: 'Logout',
                     style: 'destructive',
                     onPress: async () => {
-                        await clearAppState();
-                        await AsyncStorage.removeItem('userId');
-                        dispatch({ type: 'RESET_STATE' });
+                        await endSession();
                     }
                 }
             ]
@@ -165,18 +173,19 @@ const SettingsScreen = ({ navigation }) => {
     const handleDeleteAccount = () => {
         showAlert(
             'Delete Account',
-            'This cannot be undone. Everything saved to our account, on this device and in the cloud, is deleted.',
+            'Removes your Presence profile, all synced semesters, subscriptions, telemetry and this local copy. Leave Circles first. Operational logs and legacy research have separate retention. Your college account is unaffected.',
             [
                 { text: 'Cancel', style: 'cancel' },
                 {
-                    text: 'Delete everything',
+                    text: 'Remove Presence data',
                     style: 'destructive',
                     onPress: async () => {
                         try {
+                            if (Platform.OS === 'web') await disableWebPush(state.userId);
                             await deleteUserAccount();
-                            dispatch({ type: 'RESET_STATE' });
+                            await endSession();
                         } catch (e) {
-                            showAlert('Error', 'Failed to delete account. Please try again.');
+                            showAlert('Removal incomplete', e.message || 'Please try again.');
                         }
                     }
                 }
@@ -189,42 +198,47 @@ const SettingsScreen = ({ navigation }) => {
     // Android morning plan — local notifications written from the timetable and
     // the college's numbers. Turning it on asks for permission; a refusal leaves
     // the switch off rather than lying.
-    const handleAndroidReminderToggle = async (value) => {
-        if (value) {
-            const granted = await requestNotificationPermission().catch(() => false);
-            const count = granted ? await syncDailyPlanNotifications({ ...state, settings: { ...state.settings, notificationEnabled: true } }).catch(() => null) : null;
-            if (count === null) {
-                showAlert(
-                    "Couldn't enable reminders",
-                    'Notifications are blocked for Presence. Turn them on in Android settings, then try again.'
-                );
+    const setAndroidAlert = async (key, value) => {
+        if (savingPush) return;
+        setSavingPush(true);
+        try {
+            if (value && !await requestNotificationPermission()) {
+                setAllowed(false);
+                showAlert('Notifications blocked', 'Allow notifications and the Daily plan channel for Presence.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Open settings', onPress: () => Linking.openSettings().catch(() => {}) },
+                ]);
                 return;
             }
-        } else {
-            await cancelAllReminders().catch(() => {});
-        }
-        updateSetting('notificationEnabled', value);
-    };
-
-    const handleGoalAlertToggle = async (value) => {
-        if (value && !await requestNotificationPermission().catch(() => false)) {
-            showAlert("Couldn't enable goal alerts", 'Allow notifications for Presence in Android settings, then try again.');
-            return;
-        }
-        updateSetting('smartAlertsEnabled', value);
+            if (value) setAllowed(true);
+            if (key === 'notificationEnabled') {
+                if (!value) await cancelAllReminders();
+                else {
+                    const count = await syncDailyPlanNotifications({ ...state, settings: { ...state.settings, notificationEnabled: true } });
+                    if (count === null) throw new Error();
+                    if (!count) showAlert('Reminders on', 'There are no upcoming class mornings this week. Your schedule will refresh automatically.');
+                }
+            }
+            updateSetting(key, value);
+        } catch {
+            showAlert('Couldn’t change alerts', 'Reopen Presence and try again.');
+        } finally { setSavingPush(false); }
     };
 
     // Web/PWA class guidance — subscribes this browser to server-sent push.
     const handleWebReminderToggle = async (value) => {
+        if (savingPush) return;
+        setSavingPush(true);
+        try {
         if (value) {
             const result = await enableWebPush(state);
             if (!result.ok) {
                 const messages = {
                     denied: 'Notifications are blocked. Turn them on for Presence in Settings, then try again.',
-                    unsupported: 'This version of Presence is missing its notification key. Close and reopen the app, then try again.',
+                    unsupported: 'On iPhone, add Presence to your Home Screen from Safari, then open it from the icon. Elsewhere, use a browser with Web Push.',
                     'push-unavailable': 'Web Push is unavailable here. Open Presence from its Home Screen icon, then try again.',
                     unauthenticated: 'Your session needs refreshing. Sign in again, then try once more.',
-                    server: 'Your device subscribed, but Presence could not save or test it. Please try again.',
+                    server: 'Presence could not save your reminder settings. Reconnect and try again.',
                 };
                 showAlert(
                     "Couldn't enable reminders",
@@ -233,10 +247,14 @@ const SettingsScreen = ({ navigation }) => {
                 return;
             }
         } else {
-            await disableWebPush(state.userId);
+            const result = await disableWebPush(state.userId);
+            if (!result.ok) {
+                showAlert('Couldn’t turn off reminders', 'Try again online or block notifications in browser settings.');
+                return;
+            }
         }
         setWebReminderEnabled(value);
-        updateSetting('notificationEnabled', value);
+        } finally { setSavingPush(false); }
     };
 
     const handleOpenThresholdEditor = (subject = null) => {
@@ -249,10 +267,17 @@ const SettingsScreen = ({ navigation }) => {
         if (editingSubject) {
             dispatch({
                 type: 'UPDATE_SUBJECT',
-                payload: { id: editingSubject.id, target: tempThreshold }
+                payload: { id: editingSubject.id, target: tempThreshold, explicitTarget: true }
             });
         } else {
+            const legacy = state.subjects.filter(s => s.target === 75 && !s.explicitTarget);
             updateSetting('dangerThreshold', tempThreshold);
+            if (legacy.length && tempThreshold !== 75) {
+                showAlert('Keep existing 75% goals?', legacy.map(s => s.name).join(', '), [
+                    { text: 'Keep 75%', onPress: () => legacy.forEach(s => dispatch({ type: 'UPDATE_SUBJECT', payload: { id: s.id, explicitTarget: true } })) },
+                    { text: 'Use default', onPress: () => legacy.forEach(s => dispatch({ type: 'UPDATE_SUBJECT', payload: { id: s.id, target: null } })) },
+                ]);
+            }
         }
         setThresholdModalVisible(false);
     };
@@ -404,6 +429,38 @@ const SettingsScreen = ({ navigation }) => {
                     </View>
                 </View>
 
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>SYNC HISTORY</Text>
+                    <View style={styles.cardGroup}>
+                        <View style={styles.groupItem}>
+                            <Text style={styles.linkText}>Last checked · {state.settings?.lastErpCheck ? formatRelativeTime(state.settings.lastErpCheck) : '—'}</Text>
+                            <Text style={styles.linkText}>College data · {state.settings?.lastErpSync ? formatRelativeTime(state.settings.lastErpSync) : '—'}</Text>
+                        </View>
+                        {(state.attendanceChanges || []).slice(0,5).map(({id,at,before,after}) => (
+                            <View style={styles.groupItem} key={at + id}>
+                                <Text style={styles.cardTitle}>{state.subjects.find(s => s.id === id)?.name || 'Subject'} · {formatRelativeTime(at)}</Text>
+                                <Text style={styles.linkText}>{before[0]}/{before[1]} → {after[0]}/{after[1]} · DL {before[2]} → {after[2]} · ML {before[3]} → {after[3]}</Text>
+                            </View>
+                        ))}
+                    </View>
+                </View>
+
+                {circlesEnabled && <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>CIRCLES PRIVACY</Text>
+                    <View style={styles.cardGroup}>
+                        <TouchableOpacity style={styles.groupItem} onPress={async () => {
+                            try {
+                                await AsyncStorage.setItem(pauseKey(state.userId),'1');
+                                await retryPause(state.userId);
+                                showAlert('Sharing paused', 'Resume in Circles when you choose.');
+                            } catch {
+                                showAlert('Pause not confirmed', 'Reconnect and check Circles. Friends may still see your decisions.');
+                            }
+                        }}>
+                            <Text style={styles.linkText}>Pause sharing in all Circles</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>}
                 {/* Attendance Section */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>ATTENDANCE</Text>
@@ -514,13 +571,14 @@ const SettingsScreen = ({ navigation }) => {
                                 <View style={[styles.settingRow, styles.groupItem]}>
                                     <View style={styles.settingInfo}>
                                         <Text style={styles.cardTitle}>Morning plan</Text>
-                                        <Text style={styles.cardDescription}>At {formatTime(notificationTime)} on class days: what's on and what you can skip.</Text>
+                                        <Text style={styles.cardDescription}>Your class schedule around {formatTime(notificationTime)} on teaching days.</Text>
                                     </View>
                                     <Switch
-                                        value={notificationEnabled}
-                                        onValueChange={handleAndroidReminderToggle}
+                                        value={allowed && notificationEnabled}
+                                        disabled={savingPush}
+                                        onValueChange={v => setAndroidAlert('notificationEnabled', v)}
                                         trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
-                                        thumbColor={notificationEnabled ? COLORS.primary : COLORS.textMuted}
+                                        thumbColor={allowed && notificationEnabled ? COLORS.primary : COLORS.textMuted}
                                         accessibilityLabel="Morning plan notification"
                                     />
                                 </View>
@@ -531,10 +589,11 @@ const SettingsScreen = ({ navigation }) => {
                                         <Text style={styles.cardDescription}>A heads-up when a subject drops below its goal.</Text>
                                     </View>
                                     <Switch
-                                        value={smartAlertsEnabled}
-                                        onValueChange={handleGoalAlertToggle}
+                                        value={allowed && smartAlertsEnabled}
+                                        disabled={savingPush}
+                                        onValueChange={v => setAndroidAlert('smartAlertsEnabled', v)}
                                         trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
-                                        thumbColor={smartAlertsEnabled ? COLORS.primary : COLORS.textMuted}
+                                        thumbColor={allowed && smartAlertsEnabled ? COLORS.primary : COLORS.textMuted}
                                         accessibilityLabel="Goal alerts"
                                     />
                                 </View>
@@ -547,9 +606,10 @@ const SettingsScreen = ({ navigation }) => {
                                 <View style={[styles.settingRow, styles.groupItem]}>
                                     <View style={styles.settingInfo}>
                                         <Text style={styles.cardTitle}>Class guidance</Text>
-                                        <Text style={styles.cardDescription}>Personalised guidance before key classes, based on your timetable and attendance.</Text>
+                                        <Text style={styles.cardDescription}>{savingPush ? 'Saving…' : webReminderEnabled ? 'On for this device. Timetable and attendance summaries help plan your alerts.' : 'Get reminders before class. This sends your timetable and attendance summary to Presence.'}</Text>
                                     </View>
                                     <Switch
+                                        accessibilityLabel="Class guidance" disabled={savingPush}
                                         value={webReminderEnabled}
                                         onValueChange={handleWebReminderToggle}
                                         trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
@@ -602,11 +662,17 @@ const SettingsScreen = ({ navigation }) => {
                             </TouchableOpacity>
                             <View style={styles.divider} />
                         </>}
+                        <TouchableOpacity style={styles.logoutButton} onPress={async () => {
+                            try {
+                                const removed = await withdrawLegacyResearch(apiCall);
+                                showAlert('Research', removed ? 'Legacy contribution removed.' : 'No contribution ID on this device.');
+                            } catch { showAlert('Removal pending', 'Connect and try again.'); }
+                        }}><Text style={{ color: COLORS.primary }}>Remove legacy research data</Text></TouchableOpacity>
                         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
                             <View style={styles.accountButtonContent}>
                                 <View style={styles.accountButtonTextContainer}>
                                     <Text style={styles.accountButtonTitle}>Log out</Text>
-                                    <Text style={styles.accountButtonSubtitle}>Everything stays saved to our account</Text>
+                                    <Text style={styles.accountButtonSubtitle}>Keep your college account and synced records</Text>
                                 </View>
                             </View>
                         </TouchableOpacity>
@@ -629,6 +695,7 @@ const SettingsScreen = ({ navigation }) => {
                     <Text style={styles.appName}>Presence</Text>
                     <Text style={styles.version}>
                         v{APP_VERSION}{otaChannel ? ` · ${otaChannel}` : ''}
+                        {updatesMod?.isEnabled && updatesMod.runtimeVersion ? ` · ${updatesMod.runtimeVersion.slice(0, 8)} / ${updatesMod.updateId?.slice(0, 8) || 'built-in'}` : ''}
                     </Text>
                     <View style={styles.legalRow}>
                         <TouchableOpacity onPress={() => setLegalDoc('terms')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>

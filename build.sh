@@ -48,3 +48,18 @@ for (const f of ['dist/app.html', 'dist/index.html']) {
 # redirect (see vercel.json) to the GitHub Releases asset instead.
 rm -rf dist/releases
 
+
+# Version the offline shell together with the CSS and JS it actually uses.
+# The first page load isn't controlled by the service worker yet.
+node <<'NODE'
+const fs = require('node:fs');
+const root = 'dist/_expo/static';
+const files = fs.readdirSync(root, {recursive:true}).filter(f => /\.(js|css)$/.test(f))
+    .map(f => '/_expo/static/' + f.replaceAll('\\','/')).sort();
+if (!files.some(f=>f.endsWith('.js'))) throw Error('Missing app assets');
+const version = require('node:crypto').createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0,16);
+const worker = fs.readFileSync('dist/sw.js','utf8')
+    .replace('presence-v7', 'presence-v7-' + version)
+    .replace('const STATIC_ASSETS = [', 'const STATIC_ASSETS = [...' + JSON.stringify(files) + ',');
+fs.writeFileSync('dist/sw.js',worker);
+NODE

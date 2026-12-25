@@ -18,9 +18,11 @@ describe('apiConfig', () => {
         expect(buildApiUrl('/api/erp-login', 'android', {})).toBe(`${DEFAULT_NATIVE_API_BASE}/api/erp-login`);
     });
 
-    test('a remote-config override wins over the build-time value, but only if it is an https origin', () => {
+    test('a remote override must be a trusted build-time origin', () => {
         const env = { EXPO_PUBLIC_API_BASE_URL: 'https://built-in.example' };
         setRuntimeApiBase('https://moved.example/');
+        expect(getApiBaseUrl('android', env)).toBe('https://built-in.example');
+        env.EXPO_PUBLIC_TRUSTED_API_ORIGINS = 'https://moved.example';
         expect(getApiBaseUrl('android', env)).toBe('https://moved.example');
         setRuntimeApiBase('http://insecure.example');
         expect(getApiBaseUrl('android', env)).toBe('https://built-in.example');

@@ -1,7 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
+import { initializeFirestore } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
-import { Platform } from 'react-native';
 import { logger } from '../utils/logger';
 
 // Firebase configuration from environment variables
@@ -32,11 +31,7 @@ let auth = null;
 if (missingKeys.length === 0) {
   try {
     app = initializeApp(firebaseConfig);
-    db = Platform.OS === 'web'
-      ? initializeFirestore(app, {
-          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-        })
-      : initializeFirestore(app);
+    db = initializeFirestore(app);
     auth = getAuth(app);
   } catch (error) {
     logger.warn('Firebase unavailable — running local-only:', error.message);

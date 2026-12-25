@@ -88,7 +88,7 @@ async function verifyIdToken(idToken) {
         .verify(crypto.createPublicKey(cert), b64urlToBuffer(parts[2]));
     if (!ok) throw new Error('bad signature');
 
-    return { uid: claims.sub };
+    return { uid: claims.sub, ...(Number.isFinite(claims.auth_time) && {auth_time:claims.auth_time}) };
 }
 
 module.exports = { verifyIdToken, _resetCertCache: () => { certCache = { certs: null, expiresAt: 0 }; } };

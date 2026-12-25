@@ -1,6 +1,6 @@
 /**
  * POST /api/erp-calendar
- * Body: { token, persistentToken?, researchId?, consentedAt? }
+ * Body: { token, persistentToken? }
  *
  * The day-wise attendance register (chalkpadpro getAttendanceRegister), parsed
  * into { calendar, subjects, marks, latestDate }. The session lifecycle lives in
@@ -10,7 +10,6 @@
 const { setCorsHeaders, isSessionDead, ERP_BASE } = require('./_session-utils');
 const { openSession, fetchWithLiveSession } = require('./_data-session');
 const { recordEndpointEvent = () => Promise.resolve() } = require('./_activity');
-const { saveResearch, RESEARCH_ID } = require('./_research');
 const { fetchRegisterLegacy } = require('./_erp-provider');
 
 // ─── HTML PARSING ────────────────────────────────────────────────────
@@ -20,8 +19,7 @@ function parseRegisterHTML(htmlContent) {
     const subjects = []; // { name, code, erpSubjectId, total, attended, percentage }
     // Flat per-period marks, one entry per register cell. `calendar` collapses a
     // subject's periods into one entry per day (the app's math depends on that);
-    // this keeps which period was actually missed. Additive — nothing reads it
-    // except the research upload.
+    // this preserves period identity for parser validation.
     const marks = []; // { d: 'YYYY-MM-DD', s: code, p: period, a: 1|0 }
     let latestDateStr = null;
     const stripTags = (html) => html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;?/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -67,6 +65,11 @@ function parseRegisterHTML(htmlContent) {
         dataRows.push({ erpSubjectId: rowMatch[1], trContent: rowMatch[2] });
     }
 
+    if (dataRows.length !== subjectHeaders.length ||
+        new Set(dataRows.map(r => r.erpSubjectId)).size !== dataRows.length) {
+        throw new Error('Incomplete register structure');
+    }
+    const seenPeriods = new Set();
     // Correlate: subjectHeaders[i] ↔ dataRows[i]
     const subjectMap = {}; // erpSubjectId → { name, code }
     for (let i = 0; i < Math.min(subjectHeaders.length, dataRows.length); i++) {
@@ -79,9 +82,12 @@ function parseRegisterHTML(htmlContent) {
         if (!subjectInfo) continue;
         const { name, code } = subjectInfo;
 
+        const key = subjectHeaders.filter(h => h.name === name).length > 1 ||
+            Object.prototype.hasOwnProperty.call(Object.prototype, name) ? erpSubjectId : name;
         const tdRegex = /<td([^>]*)>([\s\S]*?)<\/td>/gi;
         let tdMatch;
         let attended = 0;
+        let hasTotal = false;
         let total = 0;
         let percentage = 0;
         let dl = 0;
@@ -99,6 +105,14 @@ function parseRegisterHTML(htmlContent) {
                 const period = parseInt(idMatch[4], 10);
                 const dateStr = `${year}-${month}-${day}`;
                 const upperVal = tdVal.toUpperCase().trim();
+                const cellKey = [erpSubjectId, dateStr, period].join('/');
+                const date = new Date(dateStr);
+                if (!tdAttrs.includes('subject_' + erpSubjectId + '_') ||
+                    !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== dateStr ||
+                    seenPeriods.has(cellKey) || !/^(X|P|[1-9]\d*|DL|OD|ML)$/.test(upperVal)) {
+                    throw new Error('Unrecognized register cell');
+                }
+                seenPeriods.add(cellKey);
                 const leaveType = (upperVal === 'DL' || upperVal === 'OD') ? 'DL'
                     : upperVal === 'ML' ? 'ML'
                     : null;
@@ -121,8 +135,8 @@ function parseRegisterHTML(htmlContent) {
                 // always one block (e.g. period 1 and period 5), so collapsing
                 // them to a single present/absent used to drop real attendance
                 // and drift away from the portal's own totals.
-                if (!calendar[dateStr][name]) {
-                    calendar[dateStr][name] = {
+                if (!calendar[dateStr][key]) {
+                    calendar[dateStr][key] = {
                         status,
                         code,
                         erpSubjectId,
@@ -136,7 +150,7 @@ function parseRegisterHTML(htmlContent) {
                         } : {}),
                     };
                 } else {
-                    const entry = calendar[dateStr][name];
+                    const entry = calendar[dateStr][key];
                     entry.units += 1;
                     if (isAttended) entry.attendedUnits += 1;
                     if (leaveType) {
@@ -150,6 +164,9 @@ function parseRegisterHTML(htmlContent) {
                         : 'partial';
                 }
             } else if (tdAttrs.toLowerCase().includes('class=') && tdAttrs.toLowerCase().includes('total_')) {
+                if (!/^\d+\s*\/\s*\d+$/.test(tdVal.trim())) throw new Error('Invalid register total');
+                if (hasTotal) throw new Error('Duplicate register total');
+                hasTotal = true;
                 const parts = tdVal.split('/');
                 if (parts.length === 2) {
                     attended = parseInt(parts[0], 10) || 0;
@@ -160,6 +177,7 @@ function parseRegisterHTML(htmlContent) {
             }
         }
 
+        if (!hasTotal || !Number.isSafeInteger(total) || attended > total) throw new Error('Invalid register counts');
         subjects.push({
             name, code, erpSubjectId, attended, total, percentage,
             ...(dl > 0 ? { dl } : {}),
@@ -228,8 +246,6 @@ module.exports = async function handler(req, res) {
     if (!opened) return;
     const { session, persistentToken } = opened;
     const body = req.body || {};
-    const researchId = RESEARCH_ID.test(body.researchId || '') ? body.researchId : null;
-    const consentedAt = typeof body.consentedAt === 'string' ? body.consentedAt.slice(0, 40) : undefined;
 
     if (session.isMock) {
         return res.status(200).json({ success: true, ...mockCalendar(), fetchedAt: new Date().toISOString() });
@@ -259,7 +275,6 @@ module.exports = async function handler(req, res) {
         }));
 
         await Promise.all([
-            saveResearch(researchId, { marks, subjects }, consentedAt),
             recordEndpointEvent({
                 rollNumber: session.rollNumber,
                 endpoint: 'calendar',

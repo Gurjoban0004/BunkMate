@@ -3,7 +3,7 @@
  * 
  * Transforms the clean JSON from our ERP proxy into 
  * Presence app state format. Handles:
- * - Matching ERP subjects to existing app subjects (fuzzy match)
+ * - Matching ERP subjects to existing app subjects (stable identity)
  * - Creating new subjects for unmatched ones
  * - Building RESYNC_ATTENDANCE payloads
  */
@@ -26,82 +26,23 @@ function normalizeCode(code) {
     return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-/**
- * Calculate similarity between two normalized strings.
- * Uses word overlap (Jaccard) + longest-common-word-sequence boost.
- */
-function similarity(a, b) {
-    const wordsA = new Set(normalize(a).split(' ').filter(Boolean));
-    const wordsB = new Set(normalize(b).split(' ').filter(Boolean));
-
-    if (wordsA.size === 0 || wordsB.size === 0) return 0;
-
-    const intersection = [...wordsA].filter(w => wordsB.has(w)).length;
-    const union = new Set([...wordsA, ...wordsB]).size;
-    const jaccard = intersection / union;
-
-    // Boost: if one name contains all words of the other (substring match)
-    const smaller = wordsA.size <= wordsB.size ? wordsA : wordsB;
-    const larger  = wordsA.size <= wordsB.size ? wordsB : wordsA;
-    const containsAll = [...smaller].every(w => larger.has(w));
-    if (containsAll && smaller.size >= 2) return Math.max(jaccard, 0.6);
-
-    return jaccard;
-}
-
-/**
- * Generate a unique ID for new subjects
- */
 function generateId() {
     return 'erp-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 8);
 }
 
-/**
- * Find the best matching app subject for an ERP subject.
- * Priority order:
- *   1. erpSubjectId (numeric portal ID) exact match
- *   2. subject code (e.g. "24CSE0212") exact match
- *   3. Fuzzy name similarity >= threshold
- *
- * @param {Object} erpSub - { name, code, erpSubjectId, ... }
- * @param {Array}  existingSubjects - app subjects
- * @param {Set}    matchedIds - already-matched subject IDs (excluded)
- * @param {number} threshold - minimum similarity score
- * @returns {{ match: Object|null, score: number }}
- */
-function findBestMatch(erpSub, existingSubjects, matchedIds, threshold = 0.35) {
-    // 1. Numeric portal ID match (most stable — set after first sync)
-    if (erpSub.erpSubjectId) {
-        const byPortalId = existingSubjects.find(
-            s => !matchedIds.has(s.id) && s.erpSubjectId && String(s.erpSubjectId) === String(erpSub.erpSubjectId)
-        );
-        if (byPortalId) return { match: byPortalId, score: 1 };
-    }
-
-    // 2. Subject code match (e.g. "24CSE0212")
-    if (erpSub.code) {
-        const erpCode = normalizeCode(erpSub.code);
-        const byCode = existingSubjects.find(
-            s => !matchedIds.has(s.id) && (
-                (s.code && normalizeCode(s.code) === erpCode) ||
-                (s.erpSubjectId && normalizeCode(s.erpSubjectId) === erpCode)
-            )
-        );
-        if (byCode) return { match: byCode, score: 1 };
-    }
-
-    // 3. Fuzzy name similarity
-    let bestMatch = null;
-    let bestScore = 0;
-    for (const existingSub of existingSubjects) {
-        if (matchedIds.has(existingSub.id)) continue;
-        const score = similarity(erpSub.name, existingSub.name);
-        if (score > bestScore && score >= threshold) {
-            bestScore = score;
-            bestMatch = existingSub;
-        }
-    }
-    return { match: bestMatch, score: bestScore };
+// Only carry marks over a unique, compatible identity. Older records sometimes
+// stored a course code in the portal ID field.
+function findBestMatch(erpSub, existingSubjects, matchedIds) {
+    const portal = s => /^\d+$/.test(s.erpSubjectId) ? String(s.erpSubjectId) : '';
+    const code = s => normalizeCode(s.code || (!portal(s) && s.erpSubjectId) || '');
+    const candidates = existingSubjects.filter(s => {
+        if (portal(s) && portal(erpSub) && portal(s) !== portal(erpSub)) return false;
+        if (code(s) && code(erpSub) && code(s) !== code(erpSub)) return false;
+        if ((portal(s) && portal(erpSub)) || (code(s) && code(erpSub))) return true;
+        return s.name && erpSub.name && normalize(s.name) === normalize(erpSub.name);
+    });
+    return candidates.length === 1 && !matchedIds.has(candidates[0].id)
+        ? { match: candidates[0], score: 1 } : { match: null, score: 0 };
 }
 
 /**
@@ -140,7 +81,7 @@ export function mapErpToAppState(erpSubjects, existingSubjects) {
                 subjectName:  bestMatch.name,
                 erpName:      erpSub.name,
                 // Persist the numeric portal ID for stable future matching
-                erpSubjectId: erpSub.erpSubjectId || erpSub.code || null,
+                erpSubjectId: erpSub.erpSubjectId || bestMatch.erpSubjectId || erpSub.code || null,
                 newAttended:  erpSub.attended,
                 newTotal:     erpSub.delivered,
                 oldAttended:  (bestMatch.initialAttended || 0),
@@ -165,7 +106,7 @@ export function mapErpToAppState(erpSubjects, existingSubjects) {
                 color,
                 initialAttended: erpSub.attended,
                 initialTotal: erpSub.delivered,
-                target: 75,
+                target: null,
                 erpSubjectId: erpSub.erpSubjectId || erpSub.code || null,
                 source: 'erp',
                 lastUpdated: new Date().toISOString(),
@@ -217,8 +158,8 @@ export function buildResyncPayload(matchedUpdates) {
 export function validateErpSubject(sub) {
     if (!sub || typeof sub !== 'object') return false;
     if (!sub.name || typeof sub.name !== 'string' || !sub.name.trim()) return false;
-    if (!Number.isFinite(sub.delivered) || sub.delivered < 0) return false;
-    if (!Number.isFinite(sub.attended)  || sub.attended  < 0) return false;
+    if (!Number.isSafeInteger(sub.delivered) || sub.delivered < 0) return false;
+    if (!Number.isSafeInteger(sub.attended)  || sub.attended  < 0) return false;
     if (sub.attended > sub.delivered) return false; // attended can't exceed delivered
     return true;
 }
@@ -363,23 +304,12 @@ export function mapTimetableToState(erpTimetable, erpTimeSlots, existingSubjects
 export function mapCalendarToRecords(calendarData, erpSubjects, existingSubjects, step1NameMap = {}) {
     const records = {};
     const newSubjects = [];
-    const subjectMapping = {};   // erpSubjectId → appSubjectId
+    const subjectMapping = Object.create(null);   // erpSubjectId → appSubjectId
     const erpSubjectIdStamps = {}; // appSubjectId → erpSubjectId (for stamping)
 
     const usedColors = new Set(existingSubjects.map(s => s.color));
     const availableColors = (COLORS.subjectPalette || []).filter(c => !usedColors.has(c));
     let colorIndex = 0;
-
-    // ── Build a single lookup: erpSubjectId OR code → app subject ──────
-    // App subjects can have erpSubjectId set to either:
-    //   - The numeric portal ID (e.g. "10574") from a previous calendar sync
-    //   - The subject code (e.g. "24CSE0212") from the first attendance summary sync
-    // We index by both so we catch either case.
-    const appSubjectByKey = {}; // String key → appSubject
-    for (const sub of existingSubjects) {
-        if (sub.erpSubjectId) appSubjectByKey[String(sub.erpSubjectId)] = sub;
-        if (sub.code)         appSubjectByKey[String(sub.code)] = sub;
-    }
 
     // ── Step 1: Map each calendar-endpoint subject to an app subject ──
     // The calendar endpoint returns erpSubjects[] with { erpSubjectId, name, code }.
@@ -390,18 +320,12 @@ export function mapCalendarToRecords(calendarData, erpSubjects, existingSubjects
         const portalId = erpSub.erpSubjectId ? String(erpSub.erpSubjectId) : null;
         const code     = erpSub.code ? String(erpSub.code) : null;
 
-        // Try: numeric portal ID → app subject
-        let appSub = portalId ? appSubjectByKey[portalId] : null;
-
-        // Try: subject code → app subject
-        if (!appSub && code) appSub = appSubjectByKey[code];
-
-        // Guard: don't double-match the same app subject
-        if (appSub && usedAppIds.has(appSub.id)) appSub = null;
+        const { match: appSub } = findBestMatch(erpSub, existingSubjects, usedAppIds);
 
         if (appSub) {
             usedAppIds.add(appSub.id);
-            subjectMapping[portalId || code] = appSub.id;
+            if (portalId) subjectMapping[portalId] = appSub.id;
+            if (code) subjectMapping[code] = appSub.id;
             if (erpSub.name) subjectMapping[erpSub.name] = appSub.id;
 
             // Stamp the numeric portal ID for future syncs
@@ -420,7 +344,7 @@ export function mapCalendarToRecords(calendarData, erpSubjects, existingSubjects
                 color,
                 initialAttended: erpSub.attended || 0,
                 initialTotal: erpSub.total || 0,
-                target: 75,
+                target: null,
                 erpSubjectId: portalId || code || null,
                 source: 'erp',
                 lastUpdated: new Date().toISOString(),
@@ -463,11 +387,11 @@ export function mapCalendarToRecords(calendarData, erpSubjects, existingSubjects
                 appSubjectId = subjectMapping[entryPortalId];
             }
             // Fallback: match by code
-            if (!appSubjectId && entryCode && subjectMapping[entryCode]) {
+            if (!entryPortalId && !appSubjectId && entryCode && subjectMapping[entryCode]) {
                 appSubjectId = subjectMapping[entryCode];
             }
             // Last resort: match by subject name (from Step 1 name mapping)
-            if (!appSubjectId && subjectMapping[subjectName]) {
+            if (!entryPortalId && !entryCode && !appSubjectId && subjectMapping[subjectName]) {
                 appSubjectId = subjectMapping[subjectName];
             }
 
@@ -506,4 +430,16 @@ export function mapCalendarToRecords(calendarData, erpSubjects, existingSubjects
         latestDate,
         lastSubjectSyncDates,
     };
+}
+
+/** Totals or approved leaves worth applying: a real total, attended within it. Nothing else. */
+export function usableUpdates(matchedUpdates, subjects) {
+    return matchedUpdates.filter((u) => {
+        if (!(u.newTotal > 0) || u.newAttended < 0 || u.newAttended > u.newTotal) return false;
+        const existing = subjects.find((s) => s.id === u.subjectId);
+        if (!existing || (u.erpSubjectId && u.erpSubjectId !== existing.erpSubjectId)) return true;
+        if (existing.initialAttended !== u.newAttended || existing.initialTotal !== u.newTotal) return true;
+        const leafDiff = (key) => Number.isFinite(u[key]) && Number(existing[key] || 0) !== Number(u[key]);
+        return leafDiff('dl') || leafDiff('ml') || leafDiff('approvedDl') || leafDiff('approvedMl');
+    });
 }

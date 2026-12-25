@@ -7,7 +7,7 @@ import BrandLoader from '../components/common/BrandLoader';
 import { getAdminConfig, isAdminUser } from '../services/adminService';
 import { APP_VERSION, compareVersions } from '../config/version';
 import { startUsagePings, trackScreen } from '../services/usage';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { validApk } from '../../shared/androidRelease';
 
 import SetupNavigator from './SetupNavigator';
 import TabNavigator from './TabNavigator';
@@ -30,16 +30,19 @@ export default function AppNavigator() {
         let config;
         try {
             config = await getAdminConfig();
-            if (config.minVersion) await AsyncStorage.setItem('cached_min_version', config.minVersion);
         } catch {
-            const cached = await AsyncStorage.getItem('cached_min_version').catch(() => null);
-            config = { minVersion: cached || APP_VERSION, maintenanceMode: false };
+            // An offline launch must never strand a student behind an obsolete link.
+            setGate(null);
+            return;
         }
         if (isAdminRef.current) { setGate(null); return; }
         if (config.maintenanceMode) {
             setGate(<MaintenanceGate message={config.maintenanceMessage} />);
-        } else if (config.minVersion && compareVersions(APP_VERSION, config.minVersion) < 0) {
-            setGate(<UpdateGate minVersion={config.minVersion} updateUrl={config.updateUrl} />);
+        } else if (Platform.OS === 'android' && validApk(config.latestVersion, config.updateUrl) &&
+            /^\d+\.\d+\.\d+$/.test(config.minAndroidVersion || '') &&
+            compareVersions(config.minAndroidVersion, config.latestVersion) <= 0 &&
+            compareVersions(APP_VERSION, config.minAndroidVersion) < 0) {
+            setGate(<UpdateGate minVersion={config.latestVersion} updateUrl={config.updateUrl} />);
         } else {
             setGate(null);
         }
@@ -59,6 +62,24 @@ export default function AppNavigator() {
     }, [isLoading, state.isAuthenticated]);
 
     const navRef = useNavigationContainerRef();
+    useEffect(() => {
+        if (Platform.OS !== 'android' || !state.isAuthenticated || !state.setupComplete || gate || state.accessRevoked) return;
+        const notifications = require('expo-notifications');
+        let live = true;
+        const open = response => {
+            if (!live || !navRef.isReady()) return;
+            const request = response?.notification?.request;
+            const data = request?.content?.data;
+            if (!data || (data.kind !== 'daily-plan' && data.kind !== 'goal-alert')) return;
+            notifications.clearLastNotificationResponseAsync?.().catch(() => {});
+            if (data.kind === 'goal-alert' && state.subjects.some(s => s.id === data.subjectId)) {
+                navRef.navigate('Subjects', { screen: 'SubjectDetail', initial: false, params: { subjectId: data.subjectId } });
+            } else navRef.navigate('Today', { screen: 'TodayMain' });
+        };
+        const sub = notifications.addNotificationResponseReceivedListener?.(open);
+        notifications.getLastNotificationResponseAsync?.().then(open).catch(() => {});
+        return () => { live = false; sub?.remove(); };
+    }, [navRef, gate, state.isAuthenticated, state.setupComplete, state.accessRevoked, state.subjects]);
     const trackCurrent = useCallback(() => trackScreen(navRef.getCurrentRoute()?.name), [navRef]);
 
     if (isLoading) return <BrandLoader />;

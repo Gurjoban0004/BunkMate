@@ -6,14 +6,12 @@
  * syncing. This is the real gate: every endpoint that decrypts a session token
  * checks here, so revoking access actually stops data flowing.
  *
- * Fails OPEN on infrastructure errors. A Firestore outage or a missing service
- * account must never lock every student out of their own attendance — the
- * blast radius of failing closed is far worse than a revoked user getting a
- * few extra syncs.
+ * A failed lookup returns temporary unavailability. Keep the last known
+ * denial if available and never label an outage as a revoked account.
  */
 
 // Lazy + guarded: erp-* endpoints did not previously depend on the Admin SDK.
-// If it cannot initialise, revocation is skipped rather than 500-ing every sync.
+// Return a temporary error if remote authorisation cannot be checked.
 let adminDb = null;
 let adminDbInitFailed = false;
 
@@ -23,14 +21,14 @@ function getDb() {
         adminDb = require('./_firebase-admin').adminDb;
     } catch (err) {
         adminDbInitFailed = true;
-        console.error('Revocation checks disabled — Admin SDK unavailable:', err.message);
+        console.error('Access check unavailable:', err.message);
     }
     return adminDb;
 }
 
 // A revocation read that hangs (cold Firestore, credential discovery, a blip)
 // must not stall every sync for the function's whole budget. Past this the
-// lookup counts as an infrastructure error — fail open, like any other error.
+// lookup returns temporary unavailability.
 const LOOKUP_TIMEOUT_MS = 4000;
 const withTimeout = (promise, ms) => Promise.race([
     promise,
@@ -55,16 +53,27 @@ function isAdminRoll(roll) {
 }
 
 /** @returns {Promise<Object|null>} the revocation record, or null if not revoked */
-async function getRevocation(rollNumber) {
+async function getRevocation(rollNumber, issuedAt) {
     if (!rollNumber) return null;
     const roll = String(rollNumber).trim();
-    if (!roll || isAdminRoll(roll)) return null;   // an admin is never revoked
+    if (!roll) return null;
+    // Account deletion is a separate transaction barrier. Do not cache it or
+    // let an old device recreate the user's data while removal is running.
+    if (issuedAt !== undefined) {
+        try {
+            const snap = await withTimeout(getDb().doc('accountClosures/' + roll).get(), LOOKUP_TIMEOUT_MS);
+            if (snap.exists && (snap.data().removing || !(issuedAt > snap.data().closedAt))) {
+                return { closed:true };
+            }
+        } catch { return { unavailable:true }; }
+    }
+    if (isAdminRoll(roll)) return null;
 
     const hit = cache.get(roll);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.revocation;
 
     const db = getDb();
-    if (!db) return null;
+    if (!db) return { unavailable: true };
 
     let revocation;
     try {
@@ -72,7 +81,7 @@ async function getRevocation(rollNumber) {
         revocation = snap.exists ? (snap.data() || {}) : null;
     } catch (err) {
         console.error('Revocation lookup failed:', err.message);
-        return hit ? hit.revocation : null;   // serve stale rather than fail closed
+        return hit?.revocation || { unavailable: true };
     }
 
     cache.set(roll, { at: Date.now(), revocation });
@@ -83,9 +92,17 @@ async function getRevocation(rollNumber) {
  * Sends a 403 and returns true if the roll number is revoked.
  * Usage: `if (await blockIfRevoked(res, session.rollNumber)) return;`
  */
-async function blockIfRevoked(res, rollNumber) {
-    const revocation = await getRevocation(rollNumber);
+async function blockIfRevoked(res, rollNumber, issuedAt) {
+    const revocation = await getRevocation(rollNumber, issuedAt);
+    if (revocation?.closed) {
+        res.status(401).json({sessionExpired:true,needsLogin:true,error:'Sign in again'});
+        return true;
+    }
     if (!revocation) return false;
+    if (revocation.unavailable) {
+        res.status(503).json({ error: 'Access check temporarily unavailable' });
+        return true;
+    }
     res.status(403).json({
         error: revocation.reason || 'Your access to Presence has been revoked.',
         revoked: true,

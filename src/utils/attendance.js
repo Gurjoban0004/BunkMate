@@ -131,9 +131,7 @@ function attendanceNumber(value) {
 export function getErpCoverageDateForSubject(subjectId, state) {
     const subjectSyncDate = state.settings?.lastSubjectSyncDates?.[subjectId] || null;
     const globalSyncDate = state.latestErpDate || state.settings?.latestErpDate || null;
-    if (!subjectSyncDate) return globalSyncDate;
-    if (!globalSyncDate) return subjectSyncDate;
-    return subjectSyncDate > globalSyncDate ? subjectSyncDate : globalSyncDate;
+    return subjectSyncDate || globalSyncDate;
 }
 
 /**
@@ -241,15 +239,14 @@ export function getClassesForDay(state, dayName) {
     const sortedSchedule = [...daySchedule].sort((a, b) => {
         const slotA = timeSlots.find((ts) => ts.id === a.slotId);
         const slotB = timeSlots.find((ts) => ts.id === b.slotId);
-        if (!slotA || !slotB) return 0;
-        return parseTimeToMinutes(slotA.start) - parseTimeToMinutes(slotB.start);
+        return parseTimeToMinutes(a.customStart || slotA?.start || '23:59') - parseTimeToMinutes(b.customStart || slotB?.start || '23:59');
     });
 
     sortedSchedule.forEach((slot) => {
         const timeSlot = timeSlots.find((ts) => ts.id === slot.slotId);
         const subject = subjects.find((s) => s.id === slot.subjectId);
 
-        if ((!timeSlot && !slot.customStart) || !subject) return;
+        if ((!timeSlot && (!slot.customStart || !slot.customEnd)) || !subject) return;
 
         const startTime = slot.customStart || timeSlot.start;
         const endTime = slot.customEnd || timeSlot.end;

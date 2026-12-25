@@ -26,11 +26,11 @@ import { AppState } from 'react-native';
 import { getErpToken, getErpPersistentToken, clearErpToken } from '../storage/erpTokenStorage';
 import { erpFetchAttendance, erpFetchCalendar, erpFetchTimetable } from '../services/erpService';
 import {
-    mapErpToAppState, buildResyncPayload, mapCalendarToRecords, mapTimetableToState,
+    usableUpdates, mapErpToAppState, buildResyncPayload, mapCalendarToRecords, mapTimetableToState,
     normalizeErpSubject, validateErpSubject, buildErpNameMap,
 } from '../utils/erpAttendanceMapper';
 import { logger } from '../utils/logger';
-import { logAttendanceSnapshot, logSync, trackEndpoint } from '../services/telemetry';
+import { logSync, trackEndpoint } from '../services/telemetry';
 import { getFeatureFlags } from '../services/adminService';
 
 const MIN_SYNC_INTERVAL_MS   = 60 * 1000;
@@ -38,18 +38,6 @@ const FOREGROUND_THROTTLE_MS = 10 * 1000;
 const PERIODIC_INTERVAL_MS   = 3 * 60 * 1000;
 const TIMETABLE_INTERVAL_MS  = 24 * 60 * 60 * 1000;
 const REAL_TT_SOURCES = ['erp', 'portal-web', 'register-derived'];
-
-/** Totals or approved leaves worth applying: a real total, attended within it. Nothing else. */
-function usableUpdates(matchedUpdates, subjects) {
-    return matchedUpdates.filter((u) => {
-        if (!(u.newTotal > 0) || u.newAttended < 0 || u.newAttended > u.newTotal) return false;
-        const existing = subjects.find((s) => s.id === u.subjectId);
-        if (!existing) return true;
-        if (existing.initialAttended !== u.newAttended || existing.initialTotal !== u.newTotal) return true;
-        const leafDiff = (key) => Number.isFinite(u[key]) && Number(existing[key] || 0) !== Number(u[key]);
-        return leafDiff('dl') || leafDiff('ml') || leafDiff('approvedDl') || leafDiff('approvedMl');
-    });
-}
 
 export function useErpAutoSync(state, dispatch) {
     const isSyncingRef          = useRef(false);
@@ -95,7 +83,7 @@ export function useErpAutoSync(state, dispatch) {
         return { type: 'needsOtp', reason: result.reason || 'expired' };
     }, [dispatch]);
 
-    const triggerSync = useCallback(async (force = false, fromForeground = false) => {
+    const triggerSync = useCallback(async (force = false, fromForeground = false, compareGrid = false) => {
         const currentState = stateRef.current;
 
         if (!currentState.isAuthenticated || !currentState.settings?.erpConnected) return;
@@ -108,17 +96,21 @@ export function useErpAutoSync(state, dispatch) {
         if (fromForeground && now - lastForegroundSyncRef.current < FOREGROUND_THROTTLE_MS) return;
         if (!force && now - lastSyncTimeRef.current < MIN_SYNC_INTERVAL_MS) return;
 
+        isSyncingRef.current = true;
+        const stillActive = () => stateRef.current.userId === currentState.userId &&
+            stateRef.current.isAuthenticated && stateRef.current.settings?.erpConnected;
         const [tokenInitial, persistentToken] = await Promise.all([
             getErpToken(),
             getErpPersistentToken(),
         ]);
+        if (!stillActive()) { isSyncingRef.current = false; return; }
         let token = tokenInitial;
         if (!token) {
+            isSyncingRef.current = false;
             dispatch({ type: 'UPDATE_SETTINGS', payload: { erpConnected: false } });
             return;
         }
 
-        isSyncingRef.current = true;
         if (fromForeground) lastForegroundSyncRef.current = now;
         setIsSyncing(true);
         setSyncError(null);
@@ -127,7 +119,7 @@ export function useErpAutoSync(state, dispatch) {
         const endpoints = [];
         const parserErrors = [];
         let sessionEvent = null;
-        let attendanceSnapshot = null;
+
 
         setSyncStatus({ status: 'syncing', lastSyncAttemptAt: new Date().toISOString(), changedSubjectIds: [] });
 
@@ -142,7 +134,7 @@ export function useErpAutoSync(state, dispatch) {
         // happens at most once — the next sync sees erpSessionExpired and stops.
         const lastTtFetch = currentState.timetableMeta?.fetchedAt;
         const ttSource = currentState.timetableMeta?.source;
-        const shouldFetchTimetable = ttSource !== 'manual' && (
+        const shouldFetchTimetable = (compareGrid || ttSource !== 'manual') && (
             force || ttSource === 'cohort' || !lastTtFetch || !REAL_TT_SOURCES.includes(ttSource)
             || (Date.now() - new Date(lastTtFetch).getTime()) > TIMETABLE_INTERVAL_MS
         );
@@ -159,6 +151,7 @@ export function useErpAutoSync(state, dispatch) {
                     includeLeaves: !!force,
                     force: !!force,
                 }));
+            if (!stillActive()) return;
             if (attendanceResult.token) token = attendanceResult.token;
             if (typeof attendanceResult.isAdmin === 'boolean') {
                 dispatch({ type: 'UPDATE_SETTINGS', payload: { isAdmin: attendanceResult.isAdmin } });
@@ -170,6 +163,9 @@ export function useErpAutoSync(state, dispatch) {
                 return;
             }
 
+            if (attendanceResult.warning && !attendanceResult.subjects?.length) {
+                throw new Error('Incomplete college register. Keeping the previous snapshot.');
+            }
             if (!attendanceResult.subjects?.length) {
                 logger.warn('⚠️ College returned no subjects — keeping existing data');
                 setSyncStatus({ status: 'idle' });
@@ -178,16 +174,17 @@ export function useErpAutoSync(state, dispatch) {
 
             const validErpSubjects = attendanceResult.subjects.map(normalizeErpSubject).filter((sub) => {
                 if (!validateErpSubject(sub)) {
-                    logger.warn(`⚠️ Skipping malformed subject: ${sub?.name || 'unknown'}`);
+                    logger.warn('Incomplete college subject');
                     return false;
                 }
                 return true;
             });
+            if (validErpSubjects.length !== attendanceResult.subjects.length) throw new Error('Incomplete college totals');
             if (!validErpSubjects.length) {
                 setSyncStatus({ status: 'idle' });
                 return;
             }
-            attendanceSnapshot = validErpSubjects;
+
 
             // Timetable-only stubs (0/0, not in the college's list) are noise.
             const summaryCodes = new Set(validErpSubjects
@@ -216,7 +213,7 @@ export function useErpAutoSync(state, dispatch) {
             }
 
             const changedIds = [];
-            const updates = usableUpdates(mapping.matchedUpdates, latestSubjects);
+            const updates = usableUpdates(mapping.matchedUpdates, currentState.subjects);
             if (updates.length > 0) {
                 updates.forEach((u) => changedIds.push(u.subjectId));
                 dispatch({ type: 'ERP_OVERWRITE_ATTENDANCE', payload: buildResyncPayload(updates) });
@@ -253,6 +250,7 @@ export function useErpAutoSync(state, dispatch) {
                         }
                         : await trackEndpoint(endpoints, 'calendar',
                             () => erpFetchCalendar(token, persistentToken));
+                    if (!stillActive()) return;
                     if (calData.token) token = calData.token;
 
                     if (calData.sessionExpired) {
@@ -271,7 +269,7 @@ export function useErpAutoSync(state, dispatch) {
                         if (result.erpSubjectIdStamps && Object.keys(result.erpSubjectIdStamps).length > 0) {
                             latestSubjects = latestSubjects.map((s) => {
                                 const portalId = result.erpSubjectIdStamps[s.id];
-                                return portalId && !s.erpSubjectId ? { ...s, erpSubjectId: String(portalId) } : s;
+                                return portalId ? { ...s, erpSubjectId: String(portalId) } : s;
                             });
                             dispatch({ type: 'SET_SUBJECTS', payload: latestSubjects });
                         }
@@ -321,10 +319,14 @@ export function useErpAutoSync(state, dispatch) {
             // ── Step 3: timetable (started before step 1; collected here) ───
             if (timetablePromise) {
                 const settled = await timetablePromise;
+                if (!stillActive()) return;
                 try {
                     if (settled.error) throw settled.error;
                     const ttData = settled.data;
-                    if (ttData.sessionExpired) {
+                    // A private comparison may request a fresh server grid. Keep manual edits local.
+                    if (ttSource === 'manual') {
+                        logger.info('Checked college timetable for Circles');
+                    } else if (ttData.sessionExpired) {
                         // Steps 1–2 already succeeded on this session; a
                         // timetable-only failure is not worth a sign-in card.
                         logger.warn('⏭️ Timetable: session rejected, retrying next cycle');
@@ -357,11 +359,14 @@ export function useErpAutoSync(state, dispatch) {
             }
 
             // ── Done ──────────────────────────────────────────────
-            const syncedAt = new Date().toISOString();
+            if (!stillActive()) return;
+            const checkedAt = new Date().toISOString();
+            const syncedAt = attendanceResult.fetchedAt || (attendanceResult.cached
+                ? currentState.settings.lastErpSync || null : checkedAt);
             const syncDuration = Date.now() - syncStartMs;
             lastSyncTimeRef.current = Date.now();
 
-            dispatch({ type: 'UPDATE_SETTINGS', payload: { lastErpSync: syncedAt } });
+            dispatch({ type: 'UPDATE_SETTINGS', payload: { lastErpSync: syncedAt, lastErpCheck: checkedAt } });
             setSyncStatus({
                 status: registerUnavailable ? 'error' : 'idle',
                 lastGlobalSyncAt: syncedAt,
@@ -377,6 +382,7 @@ export function useErpAutoSync(state, dispatch) {
                 bgRevalidateTimerRef.current = setTimeout(() => { triggerSync(true, false); }, 1500);
             }
         } catch (err) {
+            if (!stillActive()) return;
             logger.error('❌ Sync failed:', err.message);
             parserErrors.push({ endpoint: 'sync', message: String(err?.message || err).slice(0, 200) });
 
@@ -392,11 +398,11 @@ export function useErpAutoSync(state, dispatch) {
         } finally {
             isSyncingRef.current = false;
             setIsSyncing(false);
-            logSync(currentState.userId, {
+            if (stillActive()) logSync(currentState.userId, {
                 endpoints, parserErrors, sessionEvent,
                 rollNumber: currentState.erpRollNumber,
             });
-            logAttendanceSnapshot(currentState.userId, currentState.erpRollNumber, attendanceSnapshot);
+
         }
     }, [dispatch, setSyncStatus, handleSessionExpired]);
 

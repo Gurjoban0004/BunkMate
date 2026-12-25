@@ -12,6 +12,7 @@ export const SettingsScreen = React.lazy(() => import('../screens/main/SettingsS
 export const EditTimetableScreen = React.lazy(() => import('../screens/main/EditTimetableScreen'));
 export const EditSubjectsScreen = React.lazy(() => import('../screens/main/EditSubjectsScreen'));
 export const ERPConnectScreen = React.lazy(() => import('../screens/main/ERPConnectScreen'));
+export const CirclesScreen = React.lazy(() => import('../screens/main/CirclesScreen'));
 export const InsightsScreen = React.lazy(() => import('../screens/main/InsightsScreen'));
 export const SkipPlanScreen = React.lazy(() => import('../screens/main/SkipPlanScreen'));
 

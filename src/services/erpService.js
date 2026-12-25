@@ -17,16 +17,12 @@ import { Platform } from 'react-native';
 import { buildApiUrl, getApiBaseUrl } from './apiConfig';
 import { APP_VERSION } from '../config/version';
 import { reportNetworkConnectivity } from '../utils/firebaseHelpers';
-import { updateErpToken, getDeviceId } from '../storage/erpTokenStorage';
-import {
-    getResearchId, getConsentedAt, shouldUploadResearch, markResearchUploaded,
-} from '../storage/researchStorage';
-
+import { getErpToken, updateErpToken, getDeviceId } from '../storage/erpTokenStorage';
 // The functions cap at 30s (vercel.json); the client must outlive the server so a
 // slow college surfaces as the server's JSON error, not as a client-side abort.
 const API_TIMEOUT = 35000;
 
-async function apiCall(endpoint, body) {
+export async function apiCall(endpoint, body) {
     const controller = new AbortController();
     const timeoutId  = setTimeout(() => controller.abort(), API_TIMEOUT);
     const requestUrl = buildApiUrl(endpoint, Platform.OS);
@@ -159,27 +155,9 @@ export async function erpRefreshSession(persistentToken, ticket, otp) {
 
 // ─── DATA ─────────────────────────────────────────────────────────────
 
-// The endpoints that hold the raw register/timetable HTML server-side. Tagging
-// the request with the participant UUID lets the server file the dataset row
-// itself instead of shipping a semester of marks down to the phone and back up.
-// erp-attendance is on the list because it now parses the register itself and
-// answers with the calendar — it is where the marks are written from.
-const RESEARCH_ENDPOINTS = ['/api/erp-attendance', '/api/erp-calendar', '/api/erp-timetable'];
-
 async function dataCall(endpoint, body) {
-    let tagged = false;
-    if (RESEARCH_ENDPOINTS.includes(endpoint) && await shouldUploadResearch(endpoint)) {
-        const researchId = await getResearchId();
-        if (researchId) {
-            body = { ...body, researchId, consentedAt: await getConsentedAt() };
-            tagged = true;
-        }
-    }
     const result = await apiCall(endpoint, body);
-    // Marked after the answer, so a request that never reached the server is
-    // retried on the next sync instead of silently skipping a whole window.
-    if (tagged) await markResearchUploaded(endpoint);
-    if (result?.token) await updateErpToken(result.token); // never throws
+    if (result?.token && await getErpToken() === body.token) await updateErpToken(result.token);
     return result;
 }
 

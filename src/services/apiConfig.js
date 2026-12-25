@@ -25,9 +25,14 @@ export function setRuntimeApiBase(url) {
     runtimeApiBase = normalizeApiBaseUrl(url);
 }
 
-export function getApiBaseUrl(platformOS, env = process.env) {
+export function getApiBaseUrl(platformOS, env = {
+    EXPO_PUBLIC_API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL,
+    EXPO_PUBLIC_TRUSTED_API_ORIGINS: process.env.EXPO_PUBLIC_TRUSTED_API_ORIGINS,
+}) {
     if (platformOS === 'web') return '';
-    return runtimeApiBase || normalizeApiBaseUrl(env.EXPO_PUBLIC_API_BASE_URL) || DEFAULT_NATIVE_API_BASE;
+    const builtIn = normalizeApiBaseUrl(env.EXPO_PUBLIC_API_BASE_URL) || DEFAULT_NATIVE_API_BASE;
+    const trusted = [builtIn, DEFAULT_NATIVE_API_BASE, ...(env.EXPO_PUBLIC_TRUSTED_API_ORIGINS || '').split(',').map(normalizeApiBaseUrl)];
+    return runtimeApiBase && trusted.includes(runtimeApiBase) ? runtimeApiBase : builtIn;
 }
 
 export function buildApiUrl(endpoint, platformOS, env = process.env) {

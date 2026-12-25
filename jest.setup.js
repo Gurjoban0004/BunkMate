@@ -104,6 +104,7 @@ jest.mock('expo-updates', () => ({
 
 // Mock window and navigator for network tests
 global.window = {
+  setTimeout, clearTimeout, setImmediate, clearImmediate,
   addEventListener: jest.fn(),
   removeEventListener: jest.fn(),
 };

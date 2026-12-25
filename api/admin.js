@@ -32,7 +32,7 @@ const ANN_ID_RE = /^ann-\d{10,16}$/;
 const ANN_TYPES = ['info', 'warning', 'danger'];
 const HTTPS_RE = /^https:\/\/[^\s]{1,500}$/;
 
-const ALLOWED_CONFIG = ['maintenanceMode', 'maintenanceMessage', 'minVersion', 'latestVersion', 'updateUrl', 'apiBaseUrl', 'featureFlags'];
+const ALLOWED_CONFIG = ['maintenanceMode', 'maintenanceMessage', 'minAndroidVersion', 'latestVersion', 'updateUrl', 'apiBaseUrl', 'featureFlags'];
 const REAL_ROLL = /^\d{6,}$/;
 const PURGE_BATCH = 300;   // per call; the panel shows what is left and can be pressed again
 const ALLOWED_FLAGS = ['autoSync', 'calendarSync'];
@@ -58,7 +58,7 @@ function validateConfig(payload) {
             case 'maintenanceMessage':
                 updates.maintenanceMessage = cleanString(value, 500);
                 break;
-            case 'minVersion':
+            case 'minAndroidVersion':
             case 'latestVersion': {
                 const version = cleanString(value, 16);
                 if (!/^\d+\.\d+\.\d+$/.test(version)) return { error: `${key} must look like 2.1.0` };
@@ -77,6 +77,15 @@ function validateConfig(payload) {
         }
     }
     if (Object.keys(updates).length === 0) return { error: 'No config changes supplied' };
+    if ('minAndroidVersion' in updates || 'updateUrl' in updates) {
+        if (!require('../shared/androidRelease').validApk(updates.latestVersion, updates.updateUrl)) {
+            return { error: 'Provide the matching versioned Presence release APK' };
+        }
+        const latest = updates.latestVersion.split('.').map(Number);
+        const min = (updates.minAndroidVersion || '0.0.0').split('.').map(Number);
+        const diff = min.findIndex((v,i) => v !== latest[i]);
+        if (diff >= 0 && min[diff] > latest[diff]) return { error: 'Minimum exceeds the latest Android release' };
+    }
     return { updates };
 }
 

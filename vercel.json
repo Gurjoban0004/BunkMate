@@ -18,17 +18,26 @@
         { "path": "/api/push-send?slot=afternoon", "schedule": "30 7 * * 1-6" }
     ],
     "rewrites": [
+        { "source": "/update", "destination": "/update.html" },
         { "source": "/app", "destination": "/app.html" },
         { "source": "/app/(.*)", "destination": "/app.html" }
     ],
     "redirects": [
         {
             "source": "/releases/presence-latest.apk",
-            "destination": "https://github.com/Gurjoban0004/presence-releases/releases/download/v2.1.0/presence-latest.apk",
+            "destination": "https://github.com/Gurjoban0004/presence-releases/releases/download/v2.3.0/presence-2.3.0.apk",
             "permanent": false
         }
     ],
     "headers": [
+        {
+            "source": "/sw.js",
+            "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }]
+        },
+        {
+            "source": "/app",
+            "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }]
+        },
         {
             "source": "/(.*)",
             "headers": [

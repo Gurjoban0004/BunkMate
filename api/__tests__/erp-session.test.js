@@ -54,6 +54,10 @@ describe('ERP session check', () => {
 describe('ERP session ping', () => {
     test('records usage for the roll sealed in the token, not one the body claims', async () => {
         jest.resetModules();
+        jest.doMock('../_firebase-admin', () => ({
+            isAdminRoll: () => false,
+            adminDb: { doc: () => ({ get: async () => ({exists:false}) }) },
+        }));
         const recordPing = jest.fn(async () => true);
         jest.doMock('../_activity', () => ({ recordPing, touchActive: async () => {}, clientMeta: () => ({ platform: 'web' }) }));
         const { encryptSession } = require('../_session-utils');
@@ -70,5 +74,6 @@ describe('ERP session ping', () => {
         expect(bad.body).toEqual({ ok: false });
         expect(recordPing).toHaveBeenCalledTimes(1);
         jest.dontMock('../_activity');
+        jest.dontMock('../_firebase-admin');
     });
 });

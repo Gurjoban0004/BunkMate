@@ -20,6 +20,7 @@ export const BANNER_PRIORITY = {
     reconnect:    1,   // the college signed us out; syncing is paused until tapped
     announcement: 2,   // admin broadcast
     apkUpdate:    3,   // optional newer APK build available
+    reminders:    5,
     erpWelcome:   4,   // one-time onboarding; can always wait
 };
 

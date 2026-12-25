@@ -3,3 +3,53 @@ public/releases/*
 dist/releases
 dist/releases/*
 *.apk
+
+node_modules/
+.expo/
+dist/
+npm-debug.*
+*.jks
+*.apk
+public/releases/
+*.keystore
+!android/app/debug.keystore
+credentials.json
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+veda
+.idea/
+.DS_Store
+*.swp
+*.log
+
+# Environment variables - NEVER commit these!
+.env
+.env.local
+.env.*.local
+.vercel
+.env*.local
+.env*
+
+# AI agent config
+.agents/
+.claude/
+.impeccable/
+skills-lock.json
+
+# Editor workspace files
+*.code-workspace
+
+.npm/
+
+# Private college portraits cached by the local admin dashboard.
+.admin-photos/
+
+*.pem
+*serviceAccount*.json
+
+android/
+ui-lab/
+**/.impeccable/

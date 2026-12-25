@@ -116,6 +116,10 @@ export default function ERPConnectScreen({ navigation }) {
             setError('Enter your ID and password.');
             return;
         }
+        if (state.userId && normalizeRoll(String(state.userId)) !== cleanUser) {
+            setError('Log out before connecting another college account.');
+            return;
+        }
         if (cleanUser !== username) setUsername(cleanUser);
 
         setLoading(true);
@@ -139,7 +143,7 @@ export default function ERPConnectScreen({ navigation }) {
         } finally {
             setLoading(false);
         }
-    }, [username, password, finishWithSession]);
+    }, [username, password, finishWithSession, state.userId]);
 
     // Resend-OTP cooldown countdown
     useEffect(() => {

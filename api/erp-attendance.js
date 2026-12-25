@@ -28,7 +28,6 @@ const {
     readAttendanceSnapshot = async () => null,
     writeAttendanceSnapshot = async () => {},
 } = require('./_activity');
-const { saveResearch, RESEARCH_ID } = require('./_research');
 const { saveStudentPhoto } = require('./_student-photo');
 const { fetchSummaryV2, fetchRegisterLegacy, isRegisterTable } = require('./_erp-provider');
 const { parseRegisterHTML, mockCalendar } = require('./erp-calendar');
@@ -112,7 +111,7 @@ function mergeSummaryLeaves(subjects, summarySubjects) {
     return subjects.map((sub) => {
         const match = (sub.code && byCode.get(String(sub.code).trim().toUpperCase()))
             || (sub.name && byName.get(norm(sub.name)));
-        if (!match) return sub;
+        if (!match || (match.code && sub.code && norm(match.code) !== norm(sub.code))) return sub;
         const dl = Math.max(Number(sub.dl) || 0, Number(match.dl) || 0);
         const ml = Math.max(Number(sub.ml) || 0, Number(match.ml) || 0);
         const approvedDl = Math.max(Number(sub.approvedDl) || 0, Number(match.approvedDl) || 0);
@@ -267,8 +266,6 @@ module.exports = async function handler(req, res) {
     const { session, persistentToken } = opened;
     const body = req.body || {};
     const keepAlive = body.keepAlive === true;
-    const researchId = RESEARCH_ID.test(body.researchId || '') ? body.researchId : null;
-    const consentedAt = typeof body.consentedAt === 'string' ? body.consentedAt.slice(0, 40) : undefined;
 
     if (session.isMock) {
         if (keepAlive) return res.status(200).json({ success: true, alive: true });
@@ -412,14 +409,15 @@ module.exports = async function handler(req, res) {
         const baseSubjects = register
             ? (register.subjects || []).map(s => ({
                 name: s.name,
+                erpSubjectId: s.erpSubjectId,
                 code: s.code,
                 teacher: s.teacher || '',
                 delivered: s.total,
                 attended: s.attended,
                 absent: Math.max(0, (s.total || 0) - (s.attended || 0)),
                 percentage: s.percentage,
-                ...(s.dl > 0 ? { dl: s.dl } : {}),
-                ...(s.ml > 0 ? { ml: s.ml } : {}),
+                dl: s.dl || 0,
+                ml: s.ml || 0,
             }))
             : parseAttendanceHTML(htmlContent);
 
@@ -477,10 +475,9 @@ module.exports = async function handler(req, res) {
             : {};
         const fetchedAt = new Date().toISOString();
 
-        // Research dataset + portrait + snapshot cache + telemetry settle in parallel before response freezes instance.
+        // Wait for portrait, snapshot and activity writes before returning.
         await Promise.all([
             photoPromise,
-            register ? saveResearch(researchId, { marks: register.marks, subjects: register.subjects }, consentedAt) : Promise.resolve(),
             writeAttendanceSnapshot(session.rollNumber, { subjects, ...withCalendar, fetchedAt }),
             recordEndpointEvent({
                 rollNumber: session.rollNumber,

@@ -118,6 +118,7 @@ describe('calculateBestBunkDay prefers a safe day', () => {
 describe('buildDayPlan (Android morning notification)', () => {
     test('says exactly what the numbers allow', () => {
         const state = makeState({
+            latestErpDate: '2026-09-06',
             timetable: { Monday: [
                 { subjectId: 'adi', customStart: '09:00', customEnd: '10:00' },
                 { subjectId: 'adi', customStart: '10:00', customEnd: '11:00' },

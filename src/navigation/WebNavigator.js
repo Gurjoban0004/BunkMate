@@ -44,7 +44,8 @@ export default function WebNavigator() {
             window.addEventListener('popstate', handlePopState);
             // Initialize base state
             // Preserve the requested tab through sign-in, including the admin link.
-            window.history.replaceState({ index: 0 }, '', window.location.pathname + window.location.search);
+            window.history.replaceState({ index: 0 }, '', window.location.pathname + window.location.search +
+                (/^#join=[0-9A-F]{16}$/.test(window.location.hash) ? window.location.hash : ''));
 
             return () => window.removeEventListener('popstate', handlePopState);
         }

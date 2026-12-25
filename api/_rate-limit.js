@@ -49,9 +49,9 @@ function docId(scope, key) {
  * @param {string} key     e.g. the client IP or a ticket fingerprint
  * @param {{ max: number, windowMs: number }} policy
  */
-async function allowAttempt(scope, key, { max, windowMs }) {
+async function allowAttempt(scope, key, { max, windowMs, strict = false }) {
     const db = getDb();
-    if (!db) return true;
+    if (!db) return !strict;
     const ref = db.doc(`rateLimits/${docId(scope, key)}`);
     const now = Date.now();
     try {
@@ -67,6 +67,7 @@ async function allowAttempt(scope, key, { max, windowMs }) {
             return true;
         }), TX_TIMEOUT_MS);
     } catch (err) {
+        if (strict) throw err;
         console.error('Rate limiter error (failing open):', err.message);
         return true;
     }

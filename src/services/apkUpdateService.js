@@ -1,3 +1,4 @@
+import { validApk } from '../../shared/androidRelease';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAdminConfig } from './adminService';
@@ -15,11 +16,12 @@ export async function checkApkUpdateAvailability() {
         const config = await getAdminConfig();
         const latestVersion = String(config?.latestVersion || '').trim();
         const updateUrl = String(config?.updateUrl || '').trim();
-        if (!/^\d+\.\d+\.\d+$/.test(latestVersion)) return { available: false };
+        if (!validApk(latestVersion, updateUrl)) return { available: false };
         if (compareVersions(APP_VERSION, latestVersion) >= 0) return { available: false };
 
         const dismissed = await AsyncStorage.getItem(DISMISSED_APK_UPDATE_KEY);
-        if (dismissed === latestVersion) return { available: false };
+        const [version, when] = (dismissed || '').split('@');
+        if (version === latestVersion && (!when || Date.now() - Number(when) < 7 * 86400000)) return { available: false };
 
         return { available: true, latestVersion, updateUrl };
     } catch {
@@ -30,6 +32,6 @@ export async function checkApkUpdateAvailability() {
 export async function dismissApkUpdate(version) {
     if (!version) return;
     try {
-        await AsyncStorage.setItem(DISMISSED_APK_UPDATE_KEY, String(version));
+        await AsyncStorage.setItem(DISMISSED_APK_UPDATE_KEY, version + '@' + Date.now());
     } catch { /* ignore */ }
 }

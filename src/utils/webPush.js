@@ -13,7 +13,7 @@ import { buildApiUrl } from '../services/apiConfig';
 import { auth } from '../config/firebase';
 import { ensureAuthenticated } from './firebaseHelpers';
 import { getErpToken } from '../storage/erpTokenStorage';
-import { logger } from './logger';
+import { buildCombinedSkipPlan } from './planner/combinedSkipPlan';
 
 const VAPID_PUBLIC_KEY = process.env.EXPO_PUBLIC_VAPID_PUBLIC_KEY;
 
@@ -30,7 +30,7 @@ async function pushHeaders(userId) {
     // Keep Firebase as a fallback for existing sessions and non-ERP test users.
     if (auth?.currentUser?.uid !== userId) await ensureAuthenticated(userId);
     const idToken = await auth?.currentUser?.getIdToken?.();
-    if (!idToken) return null;
+    if (!idToken || auth.currentUser.uid !== userId) return null;
     return { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` };
 }
 
@@ -38,19 +38,39 @@ export function isWebPushSupported() {
     return (
         typeof window !== 'undefined' &&
         'serviceWorker' in navigator &&
-        'Notification' in window &&
+        'Notification' in window && 'PushManager' in window &&
         !!VAPID_PUBLIC_KEY
     );
 }
 
-export async function isWebPushEnabled() {
-    if (!isWebPushSupported() || Notification.permission !== 'granted') return false;
+// OS permission is origin-wide. A student's consent is local to this
+// installation and account, never inherited from another device's settings.
+const key = 'presence.push.v2';
+const preference = () => {
+    try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
+};
+const record = (uid, status) => localStorage.setItem(key, JSON.stringify({uid,status}));
+let queue = Promise.resolve();
+function serial(task) {
+    queue = queue.then(task,task).catch(() => ({ok:false,reason:'error'}));
+    return queue;
+}
+
+async function registration() {
+    let timer;
     try {
-        const reg = await navigator.serviceWorker.ready;
-        return !!reg.pushManager && !!(await reg.pushManager.getSubscription());
-    } catch {
-        return false;
-    }
+        return await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Offline worker unavailable')), 10000);
+        })]);
+    } finally { clearTimeout(timer); }
+}
+
+export async function isWebPushEnabled(uid) {
+    const saved = preference();
+    if (!isWebPushSupported() || Notification.permission !== 'granted' ||
+        saved.uid !== uid || saved.status !== 'active') return false;
+    try { return !!await (await registration()).pushManager.getSubscription(); }
+    catch { return false; }
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -62,99 +82,100 @@ function urlBase64ToUint8Array(base64String) {
     return output;
 }
 
-/**
- * Ask for permission, subscribe, and register the subscription server-side.
- * @returns {Promise<{ ok: boolean, reason?: string }>}
- */
+// Send only the summary used by the planner. No full register, credentials,
+// calendar notes, invite codes or personal identifiers in the profile.
 function notificationProfile(state) {
+    let plan;
+    try { plan = buildCombinedSkipPlan(state, { weeks: 1, pairsPerWeek: 0, includeToday: true }); }
+    catch { /* an incomplete timetable can only receive neutral guidance */ }
+    const subjects = (state.subjects || []).map(({id, name, target}) => {
+        const row = plan?.subjects.find(s => s.id === id);
+        return { id, name, target, initialAttended: row?.recordedA, initialTotal: row?.recordedT,
+            reserved: (row?.reservedPairs || 0) * 2, coverage: state.settings?.lastSubjectSyncDates?.[id] };
+    });
     return {
-        subjects: state.subjects,
-        timeSlots: state.timeSlots,
-        timetable: state.timetable,
+        subjects,
+        timeSlots: (state.timeSlots || []).map(({id,start,end}) => ({id,start,end})),
+        timetable: Object.fromEntries(Object.entries(state.timetable || {}).map(([day, slots]) =>
+            [day, slots.map(({slotId, subjectId, customStart, customEnd}) => ({slotId, subjectId, customStart, customEnd}))])),
         holidays: state.holidays,
-        settings: { dangerThreshold: state.settings?.dangerThreshold },
+        settings: { dangerThreshold: state.settings?.dangerThreshold, semesterEndDate: state.settings?.semesterEndDate },
         timetableMeta: { timesAreInferred: state.timetableMeta?.timesAreInferred === true },
-        dataSyncedAt: state.erpSync?.lastGlobalSyncAt || state.settings?.lastErpSync || null,
+        dataSyncedAt: !plan || plan.warnings.length ? null : state.settings?.lastErpSync,
     };
 }
 
-async function saveSubscription(userId, sub, state, sendTest = false) {
-    const headers = await pushHeaders(userId);
-    if (!headers) return { ok: false, reason: 'unauthenticated' };
-    const res = await fetch(buildApiUrl('/api/push-subscribe', 'web'), {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-            userId,
-            subscription: sub.toJSON(),
-            enabled: true,
-            sendTest,
-            ...(state ? { profile: notificationProfile(state) } : {}),
-        }),
-    });
-    return res.ok ? { ok: true } : { ok: false, reason: 'server' };
+async function post(uid, subscription, state) {
+    const headers = await pushHeaders(uid);
+    if (!headers) return {ok:false, reason:'unauthenticated'};
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+        const response = await fetch(buildApiUrl('/api/push-subscribe', 'web'), {
+            method:'POST', headers, signal:controller.signal,
+            body: JSON.stringify({ userId:uid, subscription, enabled:!!state,
+                ...(state ? {profile:notificationProfile(state), consentVersion:2} : {}) }),
+        });
+        return response.ok && (await response.json()).ok === true ? {ok:true} : {ok:false,reason:'server'};
+    } finally { clearTimeout(timer); }
+}
+
+let lastSave;
+async function reconcile(state, explicit) {
+    const uid = state.userId;
+    const prior = preference();
+    if (!explicit && (prior.uid !== uid || prior.status === 'off')) return {ok:false};
+    const manager = (await registration()).pushManager;
+    if (!manager) return {ok:false,reason:'push-unavailable'};
+    let sub = await manager.getSubscription();
+    const applicationServerKey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+    const previousKey = sub?.options?.applicationServerKey;
+    if (sub && (prior.uid !== uid || (previousKey && String(new Uint8Array(previousKey)) !== String(applicationServerKey)))) {
+        if (!await sub.unsubscribe()) return {ok:false,reason:'error'};
+        sub = null;
+    }
+    const renewing = !sub;
+    if (explicit || !sub) record(uid,'pending');
+    if (!sub) sub = await manager.subscribe({userVisibleOnly:true, applicationServerKey});
+    const json = sub.toJSON();
+    const signature = JSON.stringify([uid,json.endpoint,state.settings?.lastErpSync,state.settings?.dangerThreshold,
+        state.settings?.semesterEndDate,state.timetable,state.timeSlots,state.holidays,state.subjects,state.settings?.lastSubjectSyncDates]);
+    if (!explicit && !renewing && prior.status === 'active' && lastSave?.signature === signature &&
+        Date.now() - lastSave.time < 3600000) return {ok:true};
+    const result = await post(uid,json,state);
+    if (result.ok) {
+        lastSave = {signature,time:Date.now()};
+        record(uid,'active');
+    }
+    return result;
 }
 
 export async function enableWebPush(state) {
-    if (!isWebPushSupported()) return { ok: false, reason: 'unsupported' };
-    const userId = state?.userId;
-    if (!userId) return { ok: false, reason: 'no-user' };
-
+    if (!isWebPushSupported()) return {ok:false,reason:'unsupported'};
+    if (!state?.userId) return {ok:false,reason:'no-user'};
     try {
-        const permission = await Notification.requestPermission();
-        if (permission !== 'granted') return { ok: false, reason: 'denied' };
-
-        const reg = await navigator.serviceWorker.ready;
-        if (!reg.pushManager) return { ok: false, reason: 'push-unavailable' };
-        let sub = await reg.pushManager.getSubscription();
-        if (!sub) {
-            sub = await reg.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-            });
-        }
-
-        return saveSubscription(userId, sub, state, true);
-    } catch (e) {
-        logger.warn('⚠️ enableWebPush failed:', e.message);
-        return { ok: false, reason: 'error' };
-    }
+        // Safari requires the permission call in the original tap handler.
+        const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+        if (permission !== 'granted') return {ok:false,reason:'denied'};
+        return serial(() => reconcile(state,true));
+    } catch { return {ok:false,reason:'error'}; }
 }
 
-/** Refresh the server's notification inputs after attendance/timetable changes. */
 export async function syncWebPushProfile(state) {
     if (!state?.userId || !isWebPushSupported() || Notification.permission !== 'granted') return;
-    try {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = reg.pushManager && await reg.pushManager.getSubscription();
-        if (sub) await saveSubscription(state.userId, sub, state, false);
-    } catch (e) {
-        logger.warn('⚠️ syncWebPushProfile failed:', e.message);
-    }
+    return serial(() => reconcile(state,false));
 }
 
-/** Unsubscribe locally and mark disabled server-side. */
-export async function disableWebPush(userId) {
-    if (!isWebPushSupported()) return { ok: true };
-    try {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
-        if (sub) {
-            const headers = await pushHeaders(userId);
-            // Always unsubscribe locally, even if the server call can't be authenticated —
-            // the user asked for notifications off, so the local half must not depend on it.
-            if (headers) {
-                await fetch(buildApiUrl('/api/push-subscribe', 'web'), {
-                    method: 'POST',
-                    headers,
-                    body: JSON.stringify({ userId, subscription: sub.toJSON(), enabled: false }),
-                }).catch(() => {});
-            }
-            await sub.unsubscribe();
-        }
-        return { ok: true };
-    } catch (e) {
-        logger.warn('⚠️ disableWebPush failed:', e.message);
-        return { ok: false };
-    }
+export function disableWebPush(uid) {
+    return serial(async () => {
+        if (typeof navigator === 'undefined' || !navigator.serviceWorker) return {ok:true};
+        lastSave = null;
+        record(uid,'off');
+        const sub = await (await registration()).pushManager?.getSubscription();
+        if (!sub) return {ok:true};
+        const json = sub.toJSON();
+        const removed = await sub.unsubscribe().catch(() => false);
+        const remote = await post(uid,json,null).catch(() => null);
+        return {ok:!!(removed || remote?.ok)};
+    });
 }

@@ -1,11 +1,14 @@
 /**
  * The running app's version, read from the build's own config so it can never
- * drift from app.json. The version gate (admin/config.minVersion) compares
+ * drift from app.json. The version gate (admin/config.minAndroidVersion) compares
  * against this; a literal here would be the thing everyone forgets to bump.
  */
 import Constants from 'expo-constants';
+import { nativeApplicationVersion } from 'expo-application';
+import { Platform } from 'react-native';
 
 export const APP_VERSION =
+    (Platform.OS === 'android' && nativeApplicationVersion) ||
     Constants?.expoConfig?.version ||
     Constants?.manifest2?.extra?.expoClient?.version ||
     Constants?.manifest?.version ||

@@ -30,6 +30,11 @@ export default function TabIcon({ label, focused, color: tint }) {
                 <Path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
             </Svg>
         ),
+        Circles: (
+            <Svg {...common}>
+                <Path d="M14 12a6 6 0 1 1-12 0a6 6 0 1 1 12 0M22 12a6 6 0 1 1-12 0a6 6 0 1 1 12 0" />
+            </Svg>
+        ),
         Insights: (
             <Svg {...common}>
                 <Line x1="18" y1="20" x2="18" y2="10" />

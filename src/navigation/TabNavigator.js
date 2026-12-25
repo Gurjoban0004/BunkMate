@@ -10,6 +10,8 @@ import SubjectPlannerScreen from '../screens/main/SubjectPlannerScreen';
 import SettingsScreen from '../screens/main/SettingsScreen';
 import EditTimetableScreen from '../screens/main/EditTimetableScreen';
 import EditSubjectsScreen from '../screens/main/EditSubjectsScreen';
+import { circlesEnabled } from '../services/circles';
+import CirclesScreen from '../screens/main/CirclesScreen';
 import InsightsScreen from '../screens/main/InsightsScreen';
 import SkipPlanScreen from '../screens/main/SkipPlanScreen';
 import ERPConnectScreen from '../screens/main/ERPConnectScreen';
@@ -123,6 +125,7 @@ function AnimatedTabButton({ children, style, onPress, onLongPress, ...rest }) {
 export default function TabNavigator() {
     const { state } = useApp();
     const isAdmin = isAdminUser(state);
+    const insets = useSafeAreaInsets();
 
     return (
         <Tab.Navigator
@@ -136,18 +139,19 @@ export default function TabNavigator() {
                     borderTopColor: COLORS.border,
                     borderTopWidth: 1,
                     paddingTop: 6,
-                    paddingBottom: Platform.OS === 'android' ? 8 : 4,
-                    height: Platform.OS === 'android' ? 65 : 60,
+                    paddingBottom: Platform.OS === 'android' ? Math.max(8, insets.bottom) : 4,
+                    height: Platform.OS === 'android' ? 57 + Math.max(8, insets.bottom) : 60,
                     elevation: 0,
                 },
                 tabBarActiveTintColor: COLORS.primary,
-                tabBarInactiveTintColor: COLORS.textMuted,
-                tabBarLabelStyle: { fontWeight: '700', fontSize: 10, marginTop: 2, letterSpacing: 0.3 },
+                tabBarInactiveTintColor: COLORS.textSecondary,
+                tabBarLabelStyle: { fontWeight: '600', fontSize: 12, marginTop: 2 },
                 headerShown: false,
             })}
         >
             <Tab.Screen name="Today" component={TodayStackScreen} />
             <Tab.Screen name="Subjects" component={SubjectsStackScreen} />
+            {circlesEnabled && <Tab.Screen name="Circles" component={CirclesScreen} />}
             <Tab.Screen name="Insights" component={InsightsStackScreen} />
             {ADMIN_AVAILABLE && isAdmin && <Tab.Screen name="Admin" component={AdminStackScreen} />}
         </Tab.Navigator>

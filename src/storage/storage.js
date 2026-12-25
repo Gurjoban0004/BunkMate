@@ -45,6 +45,7 @@ export function shouldUseCloudData(localState, cloudState) {
 export async function saveAppState(state) {
     const stateWithTimestamp = {
         ...stripTransient(state),
+        _semester: state._semester || getCurrentSemesterId(),
         _version: STATE_VERSION,
         _lastModified: new Date().toISOString(),
     };
@@ -53,7 +54,8 @@ export async function saveAppState(state) {
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stateWithTimestamp));
 
         if (checkOnlineStatus() && state.userId && await ensureAuthenticated(state.userId)) {
-            const semesterId = getCurrentSemesterId();
+            const semesterId = stateWithTimestamp._semester;
+            if (await AsyncStorage.getItem('userId') !== state.userId) return;
             const semesterRef = doc(db, 'users', state.userId, 'semesters', semesterId);
 
             setDoc(semesterRef, { ...stateWithTimestamp, _cloudTimestamp: serverTimestamp() }, { merge: true })
@@ -91,7 +93,7 @@ export async function loadLocalState() {
 
     if (localState && localState._version !== STATE_VERSION) localState._version = STATE_VERSION;
 
-    if (localState && localState.userId && currentUserId && localState.userId !== currentUserId) {
+    if (localState && localState.userId && localState.userId !== currentUserId) {
         logger.info('🔄', 'Local state belongs to a different user, discarding.');
         localState = null;
     }
@@ -107,7 +109,7 @@ export async function loadCloudState(userId) {
     if (!(await ensureAuthenticated(userId))) return null;
     const semesterRef = doc(db, 'users', userId, 'semesters', getCurrentSemesterId());
     const snap = await withTimeout(getDoc(semesterRef), SYNC_TIMEOUT, 'Cloud fetch timeout');
-    return snap && snap.exists() ? snap.data() : null;
+    return snap && snap.exists() && !snap.data()._deleted ? snap.data() : null;
 }
 
 /**
@@ -165,16 +167,18 @@ export async function migrateToFirestore(state) {
     }
 }
 
-/** Soft-delete in the cloud, hard-delete locally. */
+// Wait for explicit server confirmation before clearing local data.
 export async function deleteUserAccount() {
-    const userId = await AsyncStorage.getItem('userId');
-    if (userId && checkOnlineStatus() && await ensureAuthenticated(userId)) {
-        const semesterRef = doc(db, 'users', userId, 'semesters', getCurrentSemesterId());
-        await setDoc(semesterRef, { _deleted: true, _deletedAt: serverTimestamp() }, { merge: true });
-    }
+    const uid = await AsyncStorage.getItem('userId');
+    if (!uid || !checkOnlineStatus()) throw new Error('Connect to the internet to remove your account data.');
+    const { getErpToken } = require('./erpTokenStorage');
+    const { apiCall } = require('../services/erpService');
+    const response = await apiCall('/api/erp-session', {
+        action: 'deleteAccountData', token: await getErpToken(), confirm: uid,
+    });
+    if (!response?.removed) throw new Error('Removal was not confirmed. Please retry.');
     await AsyncStorage.removeItem(STORAGE_KEY);
     await AsyncStorage.removeItem('userId');
-    logger.info('✅', 'Account and data deleted successfully');
 }
 
 export async function clearAppState() {

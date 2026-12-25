@@ -18,7 +18,7 @@
  */
 
 const { FieldValue } = require('firebase-admin/firestore');
-const { setCorsHeaders, getClientIp, decodeSessionRollNumber } = require('./_session-utils');
+const { setCorsHeaders, getClientIp, decodeSessionRollNumber, decryptSession } = require('./_session-utils');
 const { tooManyAttempts } = require('./_rate-limit');
 const { createCustomToken } = require('./_custom-token');
 const { adminDb } = require('./_firebase-admin');
@@ -46,6 +46,13 @@ module.exports = async function handler(req, res) {
         // so there is nothing extra to check and no `create` flag to pass. The
         // read is only so createdAt keeps meaning first-seen — a blind merge
         // would reset it on every launch.
+        if (!/^[\w-]{1,64}$/.test(rollNumber)) return res.status(401).json({ error: 'Invalid identity' });
+        const closure = await adminDb.doc('accountClosures/' + rollNumber).get();
+        if (closure.exists && (closure.data().removing || decryptSession(token).iat <= closure.data().closedAt)) {
+            return res.status(401).json({ error: 'Sign in again to start a new account' });
+        }
+        const blocked = await adminDb.doc('admin/revokedUsers/items/' + rollNumber).get();
+        if (blocked.exists) return res.status(403).json({ error: 'Access revoked' });
         const userRef = adminDb.doc(`users/${rollNumber}`);
         const snap = await userRef.get();
         await userRef.set({

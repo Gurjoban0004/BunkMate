@@ -3,7 +3,7 @@ import { View, StyleSheet, Platform, Animated } from 'react-native';
 import useRouteTransition from '../hooks/useRouteTransition';
 import PresenceTabBar from '../components/ios/PresenceTabBar';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { allowedWebTab, initialWebTab } from './webTabRouting';
+import { PUBLIC_TABS, webTabs, allowedWebTab, initialWebTab } from './webTabRouting';
 
 // Screens (web builds resolve webScreens.web.js to split secondary routes)
 import {
@@ -15,7 +15,7 @@ import {
     EditTimetableScreen,
     EditSubjectsScreen,
     ERPConnectScreen,
-    InsightsScreen,
+    InsightsScreen, CirclesScreen,
     SkipPlanScreen,
     preloadWebSecondaryScreens,
 } from './webScreens';
@@ -41,6 +41,7 @@ export default function WebTabNavigator() {
     const [stacks, setStacks] = useState({
         Today: [{ name: 'TodayMain', params: {} }, ...(restoreCalendar && currentTab === 'Today' ? [calendarRoute] : [])],
         Subjects: [{ name: 'SubjectsList', params: {} }, ...(restoreCalendar && currentTab === 'Subjects' ? [calendarRoute] : [])],
+        Circles: [{ name: 'CirclesMain', params: { invite: window.location.hash?.match(/^#join=([0-9A-F]{16})$/)?.[1] } }],
         Insights: [{ name: 'InsightsMain', params: {} }, ...(restoreCalendar && currentTab === 'Insights' ? [calendarRoute] : [])],
         Admin: [{ name: 'AdminMain', params: {} }],
     });
@@ -81,6 +82,7 @@ export default function WebTabNavigator() {
                     setStacks({
                         Today: [{ name: 'TodayMain', params: {} }],
                         Subjects: [{ name: 'SubjectsList', params: {} }],
+                        Circles: [{ name: 'CirclesMain', params: {} }],
                         Insights: [{ name: 'InsightsMain', params: {} }],
                         Admin: [{ name: 'AdminMain', params: {} }],
                     });
@@ -98,7 +100,7 @@ export default function WebTabNavigator() {
     }, [isAdmin]);
 
     useEffect(() => {
-        if (!isAdmin && currentTab === 'Admin') setCurrentTab('Today');
+        if (!webTabs(isAdmin).includes(currentTab)) setCurrentTab('Today');
     }, [isAdmin, currentTab]);
 
     // Preload AdminScreen code chunk + dashboard metrics in the background on app open for admins.
@@ -118,7 +120,7 @@ export default function WebTabNavigator() {
 
     const mockNavigation = useMemo(() => ({
         navigate: (screenOrTabName, params = {}) => {
-            if (['Today', 'Subjects', 'Insights', 'Admin'].includes(screenOrTabName)) {
+            if (webTabs(true).includes(screenOrTabName)) {
                 if (allowedWebTab(screenOrTabName, isAdmin) !== screenOrTabName) return;
                 if (screenOrTabName === 'Insights' && params.section === 'plan') {
                     setStacks(prev => ({ ...prev, Insights: [{ name: 'InsightsMain', params: {} }, { name: 'SkipPlan', params: { subjectId: params.subjectId } }] }));
@@ -223,6 +225,11 @@ export default function WebTabNavigator() {
             case 'EditTimetable': screen = <Suspense fallback={<BrandLoader />}><EditTimetableScreen {...props} /></Suspense>; break;
             case 'EditSubjects': screen = <Suspense fallback={<BrandLoader />}><EditSubjectsScreen {...props} /></Suspense>; break;
             case 'ERPConnect': screen = <Suspense fallback={<BrandLoader />}><ERPConnectScreen {...props} /></Suspense>; break;
+            case 'CirclesMain':
+                screen = webTabs(isAdmin).includes('Circles') && <Suspense fallback={<BrandLoader />}>
+                    <CirclesScreen {...props} preview={!PUBLIC_TABS.includes('Circles')} />
+                </Suspense>;
+                break;
             case 'InsightsMain': screen = <Suspense fallback={<BrandLoader />}><InsightsScreen {...props} /></Suspense>; break;
             case 'AdminMain': screen = isAdmin && AdminScreen ? <Suspense fallback={<BrandLoader />}><AdminScreen {...props} /></Suspense> : <TodayScreen {...props} />; break;
             default: screen = <TodayScreen {...props} />; break;
@@ -245,7 +252,7 @@ export default function WebTabNavigator() {
                 </SafeAreaInsetsContext.Provider>
             </Animated.View>
 
-            <PresenceTabBar tabs={['Today', 'Subjects', 'Insights', ...(isAdmin ? ['Admin'] : [])]} activeTab={currentTab} onSelect={(tab) => mockNavigation.navigate(tab)} />
+            <PresenceTabBar tabs={webTabs(isAdmin)} activeTab={currentTab} onSelect={(tab) => mockNavigation.navigate(tab)} />
         </View>
     );
 }

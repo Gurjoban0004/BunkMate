@@ -6,6 +6,7 @@ import SettingsScreen from '../screens/main/SettingsScreen';
 import EditTimetableScreen from '../screens/main/EditTimetableScreen';
 import EditSubjectsScreen from '../screens/main/EditSubjectsScreen';
 import ERPConnectScreen from '../screens/main/ERPConnectScreen';
+import CirclesScreen from '../screens/main/CirclesScreen';
 import InsightsScreen from '../screens/main/InsightsScreen';
 import SkipPlanScreen from '../screens/main/SkipPlanScreen';
 
@@ -18,7 +19,7 @@ export {
     EditTimetableScreen,
     EditSubjectsScreen,
     ERPConnectScreen,
-    InsightsScreen,
+    InsightsScreen, CirclesScreen,
     SkipPlanScreen,
 };
 

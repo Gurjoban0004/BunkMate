@@ -81,7 +81,7 @@ describe('Area 4 client — APK updates, NetInfo listener, error crumbs & backgr
 
         jest.resetModules();
         jest.doMock('../../services/adminService', () => ({
-            getAdminConfig: jest.fn(async () => ({ latestVersion: '9.9.0', updateUrl: 'https://presence.app/dl.apk' })),
+            getAdminConfig: jest.fn(async () => ({ latestVersion: '9.9.0', updateUrl: 'https://github.com/Gurjoban0004/presence-releases/releases/download/v9.9.0/presence-latest.apk' })),
         }));
 
         const { Platform: RNPlatform } = require('react-native');
@@ -91,7 +91,7 @@ describe('Area 4 client — APK updates, NetInfo listener, error crumbs & backgr
 
         const svc = require('../../services/apkUpdateService');
         const avail = await svc.checkApkUpdateAvailability();
-        expect(avail).toEqual({ available: true, latestVersion: '9.9.0', updateUrl: 'https://presence.app/dl.apk' });
+        expect(avail).toEqual({ available: true, latestVersion: '9.9.0', updateUrl: 'https://github.com/Gurjoban0004/presence-releases/releases/download/v9.9.0/presence-latest.apk' });
 
         // Dismissed version is suppressed
         MockStorage.getItem.mockResolvedValueOnce('9.9.0');

@@ -8,6 +8,7 @@
  */
 
 const crypto = require('crypto');
+const { cleanSubscription } = require('./_push-device');
 const webpush = require('web-push');
 const { FieldValue } = require('firebase-admin/firestore');
 const { adminDb } = require('./_firebase-admin');
@@ -70,7 +71,11 @@ module.exports = async function handler(req, res) {
     webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 
     const allowed = allowedRecipients();
-    if (allowed.size === 0) return res.status(503).json({ error: 'No push recipients configured' });
+    // The release switch applies only to devices enrolled by an explicit tap
+    // in the new client. Existing pilot restrictions stay in place.
+    const configured = Number(process.env.PUSH_OPT_IN_LIMIT);
+    const publicLimit = Number.isInteger(configured) && configured > 0 && configured <= MAX_SUBSCRIPTIONS ? configured : 0;
+    if (!publicLimit && allowed.size === 0) return res.status(503).json({ error: 'No push recipients configured' });
     const dryRun = String(req.query?.dryRun || '') === '1';
     const now = new Date();
 
@@ -85,20 +90,24 @@ module.exports = async function handler(req, res) {
                 })
             : Promise.resolve(null);
 
-        const snap = await adminDb.collectionGroup('push')
-            .where('enabled', '==', true)
-            .limit(MAX_SUBSCRIPTIONS)
-            .get();
+        // An unfiltered collection group scan needs no composite index. New
+        // opt-outs delete their document. Bound reads at our deployment scale.
+        const snap = await adminDb.collectionGroup('push').limit(MAX_SUBSCRIPTIONS).get();
 
         const targets = [];
         snap.forEach((docSnap) => {
             const data = docSnap.data();
-            if (!data.subscription) return;
-            const userId = docSnap.ref.path.split('/')[1];
-            if (!allowed.has('*') && !allowed.has(userId)) return;
-            targets.push({ data, docSnap, userId });
+            if (!data.enabled || !cleanSubscription(data.subscription)) return;
+            const match = /^users\/([\w-]{1,64})\/push\/[^/]+$/.exec(docSnap.ref.path);
+            if (!match) return;
+            const userId = match[1];
+            const enrolled = publicLimit > 0 && data.consentVersion === 2;
+            if (!enrolled && !allowed.has('*') && !allowed.has(userId)) return;
+            targets.push({ data, docSnap, userId, enrolled });
         });
-        if (targets.length > maxTargets()) {
+        const pilots = targets.filter(t => !t.enrolled).length;
+        if (targets.length - pilots > publicLimit) return res.status(409).json({ error:'Opt-in limit exceeded' });
+        if (pilots > maxTargets()) {
             return res.status(409).json({
                 error: 'Push target limit exceeded',
                 matched: targets.length,
@@ -106,8 +115,11 @@ module.exports = async function handler(req, res) {
             });
         }
 
-        await Promise.all(targets.map(async (target) => {
+        for (let i = 0; i < targets.length; i += 16) {
+        await Promise.all(targets.slice(i, i + 16).map(async (target) => {
             try {
+                const revoked = await adminDb.doc('admin/revokedUsers/items/' + target.userId).get();
+                if (revoked.exists) { skipped++; return; }
                 const { profile, updatedAt } = await profileFor(target, now);
                 const notification = buildPersonalizedNotification(profile, slot, now, updatedAt);
                 if (!notification || target.data.lastSentKey === notification.key) {
@@ -117,14 +129,17 @@ module.exports = async function handler(req, res) {
                 if (dryRun) return;
 
                 const { key, ...payload } = notification;
-                await webpush.sendNotification(target.data.subscription, JSON.stringify(payload), { TTL: 90 * 60 });
+                const claimed = await adminDb.runTransaction(async tx => {
+                    const current = (await tx.get(target.docSnap.ref)).data();
+                    if (!current?.enabled || current.lastSentKey === key || current.leaseUntil > Date.now() ||
+                        current.profileUpdatedAt?.toMillis?.() !== target.data.profileUpdatedAt?.toMillis?.()) return false;
+                    tx.update(target.docSnap.ref, {leaseUntil:Date.now()+120000});
+                    return true;
+                });
+                if (!claimed) { skipped++; return; }
+                await webpush.sendNotification(target.data.subscription, JSON.stringify(payload), { TTL: 30 * 60, timeout: 6000 });
                 sent++;
-                if (target.docSnap.ref.set) {
-                    await target.docSnap.ref.set({
-                        lastSentKey: key,
-                        lastSentAt: FieldValue.serverTimestamp(),
-                    }, { merge: true });
-                }
+                await target.docSnap.ref.update({ lastSentKey:key, lastSentAt:FieldValue.serverTimestamp(), leaseUntil:0 });
             } catch (err) {
                 if (!dryRun && (err.statusCode === 404 || err.statusCode === 410)) {
                     pruned++;
@@ -134,6 +149,7 @@ module.exports = async function handler(req, res) {
                 }
             }
         }));
+        }
 
         const warmup = await rollupPromise;
         return res.status(200).json({

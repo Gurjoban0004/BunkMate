@@ -1,6 +1,6 @@
 /**
  * POST /api/erp-timetable
- * Body: { token, persistentToken?, researchId?, consentedAt? }
+ * Body: { token, persistentToken? }
  *
  * Primary source: mobilev2 commonPage/99 — the full published weekly grid with
  * real times (verified live 2026-07-20). Fallback: the recurring grid derived
@@ -14,7 +14,6 @@
 const { setCorsHeaders, isSessionDead, ERP_BASE } = require('./_session-utils');
 const { openSession, fetchWithLiveSession } = require('./_data-session');
 const { recordEndpointEvent = () => Promise.resolve() } = require('./_activity');
-const { saveResearch, RESEARCH_ID } = require('./_research');
 const { fetchTimetableV2, fetchRegisterLegacy } = require('./_erp-provider');
 const { parseRegisterHTML } = require('./erp-calendar');
 
@@ -306,6 +305,7 @@ function parseTimetableHTML(htmlContent) {
             for (let c = 1; c < row.length; c++) {
                 const candidates = extractSubjectsFromCellHtml(rawRows[r]?.[c] || '');
                 if (candidates.length === 0) continue;
+                if (!rangeOf(periodHeaders[c - 1] || '')) timesAreInferred = true;
                 const period = periods[c - 1] || DEFAULT_PERIODS[c - 1];
                 if (!period) continue;
                 const entry = {
@@ -339,6 +339,7 @@ function parseTimetableHTML(htmlContent) {
             for (let c = 1; c < row.length; c++) {
                 const dayName = dayColumns[c];
                 if (!dayName) continue;
+                if (!timeRange && row[c]) timesAreInferred = true;
                 const candidates = extractSubjectsFromCellHtml(rawRows[r]?.[c] || '');
                 if (candidates.length === 0) continue;
                 const entry = {
@@ -509,8 +510,6 @@ module.exports = async function handler(req, res) {
     if (!opened) return;
     const { session, persistentToken } = opened;
     const body = req.body || {};
-    const researchId = RESEARCH_ID.test(body.researchId || '') ? body.researchId : null;
-    const consentedAt = typeof body.consentedAt === 'string' ? body.consentedAt.slice(0, 40) : undefined;
 
     if (session.isMock) {
         return res.status(200).json({
@@ -533,6 +532,7 @@ module.exports = async function handler(req, res) {
 
         const parsed = result.parsed;
         if (!parsed || !parsed.found) {
+            await require('./_circles').recordGrid(require('./_firebase-admin').adminDb, session.rollNumber, null);
             await recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'timetable', ok: true, durationMs: Date.now() - startedAt, isMock: session.isMock });
             return res.status(200).json({
                 success: true, timetable: {}, timeSlots: [], source: 'empty',
@@ -542,17 +542,8 @@ module.exports = async function handler(req, res) {
 
         const timeSlots = parsed.periods.map(p => ({ id: `erp-period-${p.number}`, start: p.start, end: p.end }));
 
-        // Research dataset (opt-in). The portal grid prints the student's section
-        // in every cell ("24CSE-G04") — the group id, not a derived hash.
-        const slots = Object.entries(parsed.timetable).flatMap(([day, entries]) =>
-            entries.map(e => ({
-                day, p: e.period, s: e.subjectCode, name: e.subjectName,
-                ...(e.faculty && { faculty: e.faculty }),
-                ...(e.room && { room: e.room }),
-            })));
-        const group = Object.values(parsed.timetable).flat().find(e => e.group)?.group;
         await Promise.all([
-            saveResearch(researchId, { slots, source: result.source, ...(group && { group }) }, consentedAt),
+            require('./_circles').recordGrid(require('./_firebase-admin').adminDb, session.rollNumber, parsed),
             recordEndpointEvent({ rollNumber: session.rollNumber, endpoint: 'timetable', ok: true, durationMs: Date.now() - startedAt, isMock: session.isMock }),
         ]);
 

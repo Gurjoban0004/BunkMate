@@ -58,8 +58,8 @@ export const getFeatureFlags = async () => {
 const getDefaultConfig = () => ({
     maintenanceMode: false,
     maintenanceMessage: 'Scheduled upgrades in progress.',
-    minVersion: '2.0.0',
-    latestVersion: '2.2.0',
+    minAndroidVersion: '0.0.0',
+    latestVersion: '2.3.0',
     updateUrl: '',
     apiBaseUrl: '',
     featureFlags: {

@@ -2,7 +2,7 @@
  * Server-side revocation is the only gate that actually stops a revoked user —
  * the client RevokedGate runs once at launch and is trivially bypassed. These
  * tests pin the two properties that matter: revoked users are blocked, and an
- * infrastructure failure never locks out everyone else.
+ * an infrastructure failure returns temporary unavailability.
  */
 
 const mockGet = jest.fn();
@@ -65,13 +65,13 @@ describe('blockIfRevoked', () => {
     });
 });
 
-describe('failing open', () => {
-    test('a Firestore outage does NOT lock a user out', async () => {
+describe('unavailable access checks', () => {
+    test('an outage temporarily denies remote access without reporting a revocation', async () => {
         mockGet.mockImplementation(() => Promise.reject(new Error('UNAVAILABLE')));
         const res = fakeRes();
 
-        expect(await blockIfRevoked(res, '2410990123')).toBe(false);
-        expect(res.statusCode).toBeNull();
+        expect(await blockIfRevoked(res, '2410990123')).toBe(true);
+        expect(res.statusCode).toBe(503);
     });
 
     test('an outage still serves the last known verdict for a revoked user', async () => {
@@ -126,4 +126,16 @@ describe('TTL cache', () => {
         expect(await blockIfRevoked(fakeRes(), '2410990111')).toBe(true);
         expect(await blockIfRevoked(fakeRes(), '2410990222')).toBe(false);
     });
+});
+
+test('a deletion marker stops previously issued sessions even with a warm access cache',async () => {
+    mockGet.mockImplementation(notRevoked);
+    expect(await getRevocation('sample')).toBeNull();
+    mockGet.mockResolvedValue({ exists:true, data:()=>({removing:false,closedAt:300}) });
+    const res = fakeRes();
+    expect(await blockIfRevoked(res,'sample',299)).toBe(true);
+    expect(res.statusCode).toBe(401);
+    expect(await blockIfRevoked(res,'sample',301)).toBe(false);
+    mockGet.mockResolvedValue({ exists:true, data:()=>({removing:true,closedAt:300}) });
+    expect(await blockIfRevoked(res,'sample',301)).toBe(true);
 });

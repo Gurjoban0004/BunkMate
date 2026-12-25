@@ -939,27 +939,29 @@ module.exports = async function handler(req, res) {
         const unique = [...new Set(rawList.filter((m) => Object.prototype.hasOwnProperty.call(METRIC_HANDLERS, m) && m !== 'student'))].slice(0, 8);
         if (unique.length === 0) return res.status(400).json({ error: 'metrics array is required for bundle' });
 
-        // Warm memoized shared scans across the whole bundle using the widest window
-        // any metric in the bundle needs so concurrent calls share one Firestore read.
-        const ctx = {};
-        if (unique.includes('bunkCulture')) loadPeople({ includeAttendanceRecords: true }, ctx).catch(() => {});
-        const now = Date.now();
-        if (unique.some((m) => m === 'parserFailures' || m === 'overview' || m === 'sessionEvents')) {
-            recentSyncs(now - 7 * DAY, ctx).catch(() => {});
-        } else if (unique.includes('endpointHealth')) {
-            recentSyncs(now - DAY, ctx).catch(() => {});
-        } else if (unique.includes('downtime')) {
-            recentSyncs(now - HOUR, ctx).catch(() => {});
-        }
-
         try {
-            const entries = await Promise.all(unique.map(async (m) => {
-                const { params, key, error: pErr } = metricParams(m, body);
-                if (pErr) return [m, { error: pErr }];
-                if (!forceRefresh) {
-                    const cached = await getCached(key, m);
-                    if (cached) return [m, { data: cached.data, cached: true, cachedAt: cached.cachedAt }];
-                }
+            const reads = await Promise.all(unique.map(async m => {
+                const { params, key, error } = metricParams(m,body);
+                const hit = error || forceRefresh ? null : await getCached(key,m);
+                return { m, params, key, error, hit };
+            }));
+            const misses = reads.filter(row => !row.error && !row.hit).map(row => row.m);
+            // Warm memoized shared scans across the whole bundle using the widest window
+            // any metric in the bundle needs so concurrent calls share one Firestore read.
+            const ctx = {};
+            if (misses.includes('bunkCulture')) loadPeople({ includeAttendanceRecords: true }, ctx).catch(() => {});
+            const now = Date.now();
+            if (misses.some((m) => m === 'parserFailures' || m === 'overview' || m === 'sessionEvents')) {
+                recentSyncs(now - 7 * DAY, ctx).catch(() => {});
+            } else if (misses.includes('endpointHealth')) {
+                recentSyncs(now - DAY, ctx).catch(() => {});
+            } else if (misses.includes('downtime')) {
+                recentSyncs(now - HOUR, ctx).catch(() => {});
+            }
+
+            const entries = await Promise.all(reads.map(async ({ m, params, key, error, hit }) => {
+                if (error) return [m, { error }];
+                if (hit) return [m, { data: hit.data, cached: true, cachedAt: hit.cachedAt }];
                 const data = await METRIC_HANDLERS[m](params, ctx);
                 await setCache(key, data);
                 return [m, { data, cached: false, cachedAt: Date.now() }];

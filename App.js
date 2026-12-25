@@ -11,10 +11,10 @@ import BrandLoader from './src/components/common/BrandLoader';
 import { AlertProvider, useAlert } from './src/context/AlertContext';
 import { setGlobalWebAlert } from './src/utils/alert';
 import ReconnectSheet from './src/components/erp/ReconnectSheet';
-import ResearchPrompt from './src/components/research/ResearchPrompt';
 import { syncDailyPlanNotifications, cancelAllReminders, checkSmartAlerts } from './src/utils/notifications';
 import { registerBackgroundSyncAsync } from './src/services/backgroundSync';
 import { getSubjectAttendance } from './src/utils/attendance';
+import { checkBundle } from './src/services/ota';
 import useWebViewport from './src/hooks/useWebViewport';
 import { WEB_SHELL_STYLES } from './src/hooks/webShellStyles';
 
@@ -30,10 +30,8 @@ if (Platform.OS === 'web') {
     enableScreens(false);
 
     if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-            navigator.serviceWorker.register('/sw.js').catch((err) => {
-                console.warn('Service worker registration failed:', err);
-            });
+        navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
+            console.warn('Offline mode unavailable. Reload when online.');
         });
     }
 
@@ -61,6 +59,7 @@ function AppContent() {
     useEffect(() => {
         if (Platform.OS === 'web') {
             document.documentElement.style.setProperty('--presence-background', COLORS.background);
+            document.documentElement.style.setProperty('--presence-focus', COLORS.textPrimary);
             document.body.style.backgroundColor = COLORS.background;
             const themeMeta = document.querySelector('meta[name="theme-color"]');
             if (themeMeta) themeMeta.content = COLORS.background;
@@ -79,6 +78,14 @@ function AppContent() {
             if (!devReady) setDevReady(true);
         }
     }, [isLoading, state.setupComplete, devReady]); // DEV_MODE, SKIP_SETUP are constants; dispatch is stable
+
+    useEffect(() => {
+        if (Platform.OS !== 'android') return;
+        const sub = AppState.addEventListener('change', next => {
+            if (next === 'active') checkBundle().catch(() => {});
+        });
+        return () => sub.remove();
+    }, []);
 
     // ── Android: the morning plan, as real notifications ──────────────
     // One per day for the next week, each written from the timetable and the
@@ -109,9 +116,9 @@ function AppContent() {
     // ── Android: background attendance check + smart alerts ───────────
     useEffect(() => {
         if (Platform.OS !== 'android' || isLoading) return undefined;
-        const enabled = !!(state.setupComplete && state.settings?.erpConnected && (state.settings?.smartAlertsEnabled !== false));
+        const enabled = !!(state.setupComplete && (reminderOn || (state.settings?.erpConnected && state.settings?.smartAlertsEnabled !== false)));
         registerBackgroundSyncAsync(enabled).catch(() => {});
-    }, [isLoading, state.setupComplete, state.settings?.erpConnected, state.settings?.smartAlertsEnabled]);
+    }, [isLoading, reminderOn, state.setupComplete, state.settings?.erpConnected, state.settings?.smartAlertsEnabled]);
 
     // ── Android: warn the moment a subject crosses the line ───────────
     useEffect(() => {
@@ -129,7 +136,7 @@ function AppContent() {
             <StatusBar style={currentTheme === 'dark' ? 'light' : 'dark'} />
             <AppNavigator key={currentTheme} />
             <ReconnectSheet />
-            <ResearchPrompt />
+
             {DevModePanel ? <DevModePanel /> : null}
         </>
     );

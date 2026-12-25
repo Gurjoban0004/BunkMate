@@ -1,11 +1,12 @@
+const { projectMiss } = require('../shared/decision');
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const IST_OFFSET_MS = 330 * 60 * 1000;
-const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 const SLOT_WINDOWS = {
-    morning: { from: 7 * 60 + 30, to: 10 * 60 + 29, intro: 'Good morning ☀️' },
-    midday: { from: 10 * 60 + 30, to: 11 * 60 + 30, intro: 'A quick heads-up' },
-    afternoon: { from: 13 * 60, to: 14 * 60 + 30, intro: 'For this afternoon 🌤️' },
+    morning: { from: 7 * 60 + 30, to: 10 * 60 + 29, intro: 'Good morning' },
+    midday: { from: 10 * 60 + 30, to: 12 * 60 + 59, intro: 'A quick heads-up' },
+    afternoon: { from: 13 * 60, to: 18 * 60, intro: 'This afternoon' },
 };
 
 function parseTime(value) {
@@ -97,12 +98,14 @@ function bodyFor(cls, profile, slot, fresh) {
     if (!fresh) return `${prefix} Open Presence for a quick refresh before deciding—your attendance data has not synced recently.`;
     if (!stats.total) return `${prefix} There is not enough attendance history yet for reliable guidance.`;
 
-    const missPercentage = (100 * stats.attended) / (stats.total + cls.units);
-    if (missPercentage >= stats.target) {
+    const projection = projectMiss(stats.attended, stats.total + cls.reserved, cls.units, stats.target);
+    const missPercentage = projection.projected;
+    if (projection.verdict === 'limit') return prefix + ' Missing this class would leave you exactly at your goal.';
+    if (projection.safe) {
         return `${prefix} You have some flexibility today; missing it would leave you around ${pct(missPercentage)}, above your ${stats.target}% goal.`;
     }
 
-    const attendPercentage = (100 * (stats.attended + cls.units)) / (stats.total + cls.units);
+    const attendPercentage = (100 * (stats.attended + cls.units)) / (stats.total + cls.reserved + cls.units);
     if (stats.percentage < stats.target) {
         return `${prefix} You're at ${pct(stats.percentage)}. Attending would move you to about ${pct(attendPercentage)} toward your ${stats.target}% goal.`;
     }
@@ -113,14 +116,20 @@ function buildPersonalizedNotification(profile, slot, now = new Date(), profileU
     const window = SLOT_WINDOWS[slot];
     if (!window || !profile || profile?.timetableMeta?.timesAreInferred) return null;
     const { dayName, dateKey } = localDay(now);
+    if (profile.settings?.semesterEndDate && dateKey > profile.settings.semesterEndDate) return null;
     if ((profile.holidays || []).includes(dateKey)) return null;
 
-    const cls = classesForDay(profile, dayName)
-        .find((item) => item.start >= window.from && item.start <= window.to);
+    const classes = classesForDay(profile, dayName);
+    const local = new Date(now.getTime() + IST_OFFSET_MS);
+    const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
+    const cls = classes.find((item) => item.start > minute && item.start >= window.from && item.start <= window.to);
     if (!cls) return null;
 
-    const syncedAt = timestampMs(profile.dataSyncedAt || profileUpdatedAt);
-    const fresh = syncedAt > 0 && now.getTime() - syncedAt <= STALE_AFTER_MS;
+    cls.reserved = (cls.subject.reserved || 0) + classes.filter(c => c.subject.id === cls.subject.id && c.start < cls.start)
+        .reduce((sum,c) => sum + c.units, 0);
+    const syncedAt = timestampMs(profile.dataSyncedAt);
+    const fresh = (!('coverage' in cls.subject) || (cls.subject.coverage && cls.subject.coverage < dateKey))
+        && syncedAt > 0 && syncedAt <= now.getTime() && now.getTime() - syncedAt <= STALE_AFTER_MS;
     return {
         title: '',
         body: bodyFor(cls, profile, slot, fresh),

@@ -36,7 +36,11 @@ export const WEB_SHELL_STYLES = `
         #root, #root > div {
             pointer-events: auto !important;
         }
-        input:focus, textarea:focus {
-            outline: none;
+        #root :focus-visible {
+            outline: 2px solid var(--presence-focus, #57537f);
+            outline-offset: 2px;
         }
+        #root input, #root textarea { caret-color: var(--presence-focus); }
+        #root ::selection { background: #ccc9ef; color: #201f2e; }
+        #root { font-variant-numeric: tabular-nums; }
     `;

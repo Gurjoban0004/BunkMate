@@ -213,20 +213,21 @@ describe('storage hybrid layer', () => {
     });
 
     describe('deleteUserAccount', () => {
-        test('marks cloud data as deleted and clears local storage', async () => {
+        test('refuses to fake an offline deletion', async () => {
+            checkOnlineStatus.mockReturnValue(false);
             AsyncStorage.getItem.mockResolvedValue('PRES-123');
-            setDoc.mockResolvedValue();
-
+            await expect(deleteUserAccount()).rejects.toThrow('Connect');
+            expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
+        });
+        test('requires a server receipt to clear data', async () => {
+            AsyncStorage.getItem.mockResolvedValue('PRES-123');
+            const apiCall = jest.fn().mockResolvedValueOnce({}).mockResolvedValueOnce({removed:true});
+            jest.doMock('../../services/erpService', () => ({ apiCall }));
+            jest.doMock('../erpTokenStorage', () => ({ getErpToken: async () => 'sealed' }));
+            await expect(deleteUserAccount()).rejects.toThrow('confirmed');
+            expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
             await deleteUserAccount();
-
-            expect(setDoc).toHaveBeenCalledWith(
-                expect.anything(),
-                expect.objectContaining({
-                    _deleted: true,
-                    _deletedAt: expect.anything()
-                }),
-                { merge: true }
-            );
+            expect(apiCall).toHaveBeenCalledWith('/api/erp-session', {action:'deleteAccountData',token:'sealed',confirm:'PRES-123'});
             expect(AsyncStorage.removeItem).toHaveBeenCalledWith('@bunkmate_state');
             expect(AsyncStorage.removeItem).toHaveBeenCalledWith('userId');
         });

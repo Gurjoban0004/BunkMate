@@ -20,11 +20,11 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-function setup(prevented = false) {
+function setup(prevented = false, bottom = 34) {
     const state = { index: 0, routes: ['Today', 'Subjects', 'Insights'].map((name) => ({ name, key: name })) };
     const descriptors = Object.fromEntries(state.routes.map((route) => [route.key, { options: {} }]));
     const navigation = { navigate: jest.fn(), emit: jest.fn(() => ({ defaultPrevented: prevented })) };
-    return { navigation, screen: render(<PresenceTabBar state={state} descriptors={descriptors} navigation={navigation} insets={{ bottom: 34, left: 0, right: 0 }} />) };
+    return { navigation, screen: render(<PresenceTabBar state={state} descriptors={descriptors} navigation={navigation} insets={{ bottom, left: 0, right: 0 }} />) };
 }
 
 test('routes through the existing navigator and retains tabPress events on repeated taps', async () => {
@@ -49,4 +49,10 @@ test('hides the tab controls while the keyboard is open and restores them afterw
     expect(screen.queryByLabelText('Today')).toBeNull();
     act(() => keyboardListeners.keyboardWillHide());
     expect(screen.getByLabelText('Today')).toBeTruthy();
+});
+
+test.each([[0,16],[12,16],[34,34]])('uses the home indicator inset once (%i pt)', async (inset, gap) => {
+    const { screen } = setup(false,inset);
+    await act(async () => {});
+    expect(screen.root).toHaveStyle({ paddingBottom:gap });
 });

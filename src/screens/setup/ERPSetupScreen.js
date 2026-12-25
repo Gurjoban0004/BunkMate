@@ -16,6 +16,7 @@ import {
     erpFetchCalendar,
     erpFetchTimetable,
 } from '../../services/erpService';
+import { loadCloudState } from '../../storage/storage';
 import { saveErpToken } from '../../storage/erpTokenStorage';
 import { mapErpToAppState, mapCalendarToRecords, buildErpNameMap, mapTimetableToState } from '../../utils/erpAttendanceMapper';
 import { registerUser } from '../../utils/firebaseHelpers';
@@ -290,6 +291,14 @@ export default function ERPSetupScreen({ navigation }) {
                 throw sessionErr;
             }
 
+            if (attendanceResult?.warning && !attendanceResult.subjects?.length) {
+                throw new Error('The college register could not be read. Try again later.');
+            }
+            // Restore preferences and manual schedules before the first authenticated save.
+            const cloud = userId ? await loadCloudState(userId).catch(() => null) : null;
+            if (cloud?.userId === userId && cloud?.setupComplete) {
+                dispatch({ type: 'LOAD_STATE', payload: { ...cloud, setupComplete: false } });
+            }
             if (userId && userId !== state.userId) {
                 dispatch({ type: 'SET_USER_ID', payload: userId });
             }
@@ -303,8 +312,13 @@ export default function ERPSetupScreen({ navigation }) {
             }
 
             const rawSubjects = Array.isArray(attendanceResult?.subjects) ? attendanceResult.subjects : [];
-            const mapping = rawSubjects.length > 0 ? mapErpToAppState(rawSubjects, []) : { newSubjects: [], matchedUpdates: [] };
-            const allSubjects = [...mapping.newSubjects];
+            const prior = cloud?.userId === userId && cloud?.setupComplete ? cloud.subjects || [] : [];
+            const mapping = mapErpToAppState(rawSubjects, prior);
+            const allSubjects = prior.map(s => {
+                const u = mapping.matchedUpdates.find(x => x.subjectId === s.id);
+                return u ? { ...s, initialTotal:u.newTotal, initialAttended:u.newAttended,
+                    erpSubjectId:u.erpSubjectId, dl:u.dl ?? s.dl ?? 0, ml:u.ml ?? s.ml ?? 0 } : s;
+            }).concat(mapping.newSubjects);
 
             if (allSubjects.length > 0) {
                 dispatch({ type: 'SET_SUBJECTS', payload: allSubjects });
@@ -322,7 +336,7 @@ export default function ERPSetupScreen({ navigation }) {
                 type: 'UPDATE_SETTINGS',
                 payload: {
                     erpConnected: true,
-                    lastErpSync: new Date().toISOString(),
+                    lastErpSync: attendanceResult?.fetchedAt || new Date().toISOString(),
                 },
             });
 
@@ -386,7 +400,7 @@ export default function ERPSetupScreen({ navigation }) {
             // and times from day one — even for brand-new batches before attendance starts.
             try {
                 const ttData = await timetableRef.current;
-                if (ttData?.success && ttData.source !== 'empty') {
+                if (cloud?.timetableMeta?.source !== 'manual' && ttData?.success && ttData.source !== 'empty') {
                     const mapped = mapTimetableToState(ttData.timetable, ttData.timeSlots, allSubjects);
                     if (mapped.newSubjects.length > 0) {
                         dispatch({ type: 'SET_SUBJECTS', payload: [...allSubjects, ...mapped.newSubjects] });

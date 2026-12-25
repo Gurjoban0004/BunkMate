@@ -18,6 +18,7 @@ import { logger } from './logger';
 import { getClassesForDay, getSubjectSkipBudget, roundPct } from './attendance';
 import { shortSubjectName } from './subjectName';
 import { getDateKey } from './dateHelpers';
+import { getDayStatus } from './planner';
 import { getSavedSkipPlan } from './planner/combinedSkipPlan';
 import { isWithinPlannerWindow } from './planner/semesterWindow';
 
@@ -65,6 +66,14 @@ async function ensureChannel() {
     }
 }
 
+export async function androidPermission() {
+    if (Platform.OS !== 'android') return false;
+    const permission = await Notifications.getPermissionsAsync();
+    if (permission.status !== 'granted') return false;
+    const channel = await Notifications.getNotificationChannelAsync?.(CHANNEL_ID);
+    return !channel || channel.importance !== Notifications.AndroidImportance.NONE;
+}
+
 /** Ask for permission. Returns true if granted. */
 export async function requestNotificationPermission() {
     if (Platform.OS === 'web') return false;
@@ -76,7 +85,7 @@ export async function requestNotificationPermission() {
         const { status } = await Notifications.requestPermissionsAsync();
         final = status;
     }
-    return final === 'granted';
+    return final === 'granted' && (Platform.OS !== 'android' || await androidPermission());
 }
 
 /**
@@ -105,13 +114,11 @@ export function buildDayPlan(state, date, savedPlan = getSavedSkipPlan(state)) {
             : `${skipped.length ? `Planned skip: ${skipped.map(label).join(', ')}. ` : ''}${attend.length ? `Attend ${attend.map(label).join(', ')}.` : 'Attend the other classes this week.'}` };
     }
 
-    const remaining = new Map();
-    const verdicts = classes.map((cls) => {
-        const b = getSubjectSkipBudget(cls.subjectId, state);
-        if (!remaining.has(cls.subjectId)) remaining.set(cls.subjectId, b?.skipUnits || 0);
-        const safe = !!b && b.onTrack && cls.units >= 2 && cls.units % 2 === 0 && remaining.get(cls.subjectId) >= cls.units;
-        if (safe) remaining.set(cls.subjectId, remaining.get(cls.subjectId) - cls.units);
-        return { name: shortSubjectName(cls.subjectName), safe, pct: b ? roundPct(b.percentage) : null };
+    const decision = getDayStatus(state,dayName,75,dateKey,date);
+    const verdicts = classes.map(cls => {
+        const d = decision.classes.find(c => c.subjectId === cls.subjectId && c.startTime === cls.startTime);
+        const pct = d?.officialPercentage;
+        return { name:shortSubjectName(cls.subjectName),safe:d?.safe === true,pct:pct == null ? null : roundPct(pct) };
     });
     const safe = verdicts.filter((v) => v.safe);
     const attend = verdicts.filter((v) => !v.safe);
@@ -151,6 +158,7 @@ async function scheduleDailyPlans(state) {
     const [hour, minute] = (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '07:30').split(':').map(Number);
     const now = new Date();
     const savedPlan = getSavedSkipPlan({ ...state, devDate: now.toISOString() });
+    const lastSync = Date.parse(state.settings?.lastErpSync || '');
     const requests = [];
 
     for (let i = 0; i < PLAN_DAYS; i++) {
@@ -160,6 +168,9 @@ async function scheduleDailyPlans(state) {
         if (day <= now) continue; // this morning already passed
         const plan = buildDayPlan(state, day, savedPlan);
         if (!plan) continue;
+        if (state.settings?.erpConnected && (!Number.isFinite(lastSync) || day.getTime() - lastSync > 86400000)) {
+            plan.body = 'Open Presence to refresh your timetable and attendance before deciding which classes to miss.';
+        }
         requests.push({
             identifier: `daily-plan:${getDateKey(day)}`,
             content: { title: plan.title, body: plan.body, sound: 'default', data: { kind: 'daily-plan', date: getDateKey(day), screen: 'SkipPlan' } },

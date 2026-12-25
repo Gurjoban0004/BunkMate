@@ -26,7 +26,7 @@ import { getTodayKey } from '../../utils/dateHelpers';
 /** "14:00", from the timetable's "14:00" or "14:00:00". */
 const hhmm = (t) => String(t || '').slice(0, 5);
 
-export default function ClassBento({ classInfo, state, variant = 'upcoming', wide = false, onPress }) {
+export default function ClassBento({ classInfo, state, decision, variant = 'upcoming', wide = false, onPress }) {
     const styles = getStyles();
     const { subjectId, subjectName, startTime, endTime, room } = classInfo;
 
@@ -46,7 +46,9 @@ export default function ClassBento({ classInfo, state, variant = 'upcoming', wid
     // The bottom-left line. A recorded class states what the college said; one
     // still to come states what skipping it would cost.
     let footnote;
-    if (recorded) {
+    if (decision) {
+        footnote = { unknown: 'Check register', attend: 'Attend', limit: 'At limit after skip', safe: 'Within goal after skip' }[decision.verdict];
+    } else if (recorded) {
         const units = Number(todayRecord.units || 1);
         const attended = Number(todayRecord.attendedUnits ?? (todayRecord.status === 'present' ? units : 0));
         footnote = attended >= units ? 'Marked present by our college'

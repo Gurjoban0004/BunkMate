@@ -3,8 +3,8 @@
  * Provides offline support and install capability.
  */
 
-const CACHE_NAME = 'presence-v6';
-const STATIC_ASSETS = ['/', '/index.html', '/app'];
+const CACHE_NAME = 'presence-v7';
+const STATIC_ASSETS = ['/', '/app', '/icon192.png', '/manifest.json'];
 
 const isImmutableStaticAsset = (url) => (
     url.pathname.startsWith('/_expo/static/')
@@ -26,7 +26,7 @@ self.addEventListener('activate', (event) => {
         caches.keys().then((keys) =>
             Promise.all(
                 keys
-                    .filter((key) => key !== CACHE_NAME)
+                    .filter((key) => key.startsWith('presence-') && key !== CACHE_NAME)
                     .map((key) => caches.delete(key))
             )
         )
@@ -58,11 +58,11 @@ self.addEventListener('push', (event) => {
 // Notification click: focus an existing app window or open a new one.
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const target = (event.notification.data && event.notification.data.url) || '/app';
+    const target = '/app';
     event.waitUntil(
         self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
             for (const client of clients) {
-                if (client.url.includes(target) && 'focus' in client) return client.focus();
+                if (new URL(client.url).origin === self.location.origin && new URL(client.url).pathname === target && 'focus' in client) return client.focus();
             }
             if (self.clients.openWindow) return self.clients.openWindow(target);
         })
@@ -77,6 +77,7 @@ self.addEventListener('fetch', (event) => {
 
     // Skip Firebase/external API calls — always go to network
     const url = new URL(event.request.url);
+    if (url.origin !== self.location.origin || url.pathname === '/update' || url.pathname === '/update.html') return;
     if (
         url.hostname.includes('firestore.googleapis.com') ||
         url.hostname.includes('firebase') ||
@@ -119,10 +120,11 @@ self.addEventListener('fetch', (event) => {
                 if (
                     response.ok &&
                     response.type === 'basic' &&
-                    event.request.url.startsWith(self.location.origin)
+                    new URL(response.url).origin === self.location.origin &&
+                    !response.headers.get('Cache-Control')?.includes('no-store')
                 ) {
                     const clone = response.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+                    caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname === '/app' ? '/app' : event.request, clone));
                 }
                 return response;
             })

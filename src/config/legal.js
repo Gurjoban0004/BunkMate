@@ -14,7 +14,7 @@
  * jurisdiction sections in particular.
  */
 
-export const LEGAL_LAST_UPDATED = '14 September 2026';
+export const LEGAL_LAST_UPDATED = '25 December 2026';
 export const LEGAL_CONTACT = 'gurjobanpanjeta@gmail.com';
 
 export const TERMS = {
@@ -31,7 +31,7 @@ export const TERMS = {
             heading: 'Your college account',
             body:
                 'To use Presence you sign in with your own college ID and password. You may only use credentials that belong to you.\n\n' +
-                'Your password is passed straight to the college portal to obtain a session and is never stored on our servers. Presence keeps an encrypted session token so it can refresh your attendance without asking you to sign in again, and that token is held in your device’s secure storage.\n\n' +
+                'Presence forwards your login to the college. An encrypted credential token lets our server recover the password for automatic sign-in. Android uses secure storage. Web keeps this credential in memory and saves a session token in browser storage.\n\n' +
                 'If the college signs the app out, or you change your password, Presence will ask you to sign in again.',
         },
         {
@@ -56,7 +56,7 @@ export const TERMS = {
         {
             heading: 'Ending it',
             body:
-                'You can disconnect our college account from Settings at any time, which stops all syncing and clears the stored sign-in from your device. Deleting the app removes the local copy of your data.\n\n' +
+                'You can disconnect your college account from Settings at any time, which stops all syncing and clears the stored sign-in from your device. Deleting the app removes the local copy of your data.\n\n' +
                 'To have the cloud copy deleted as well, use "Delete my data" in Settings, or write to ' + LEGAL_CONTACT + '.',
         },
         {
@@ -75,7 +75,7 @@ export const PRIVACY = {
             heading: 'What is stored',
             body:
                 'Your roll number and name as the college reports them, the attendance and timetable read from the portal, the settings you choose in the app, and a record of when the app signed in, when it was open and for how long, and which of its screens were used.\n\n' +
-                'Your college password is not stored. Session tokens are encrypted and kept in your device’s secure storage.',
+                'The server can recover your password from the encrypted sign-in token. Log out on shared devices.',
         },
         {
             heading: 'Where it lives',
@@ -88,14 +88,24 @@ export const PRIVACY = {
                 'Your data is not sold, and it is not shared with advertisers or with any third party outside the services needed to run the app (hosting and the database). Nothing is shared with the college beyond the sign-in the college already sees.',
         },
         {
+            heading: 'Optional reminders',
+            body:
+                'Android schedules alerts on your device. Web reminders use a browser subscription, class times and attendance summaries stored by Presence and delivered through your browser’s push service. Alerts can appear on the lock screen. Turn them off in Settings on each device.',
+        },
+        {
+            heading: 'Optional Circles',
+            body:
+                'Joining shares your alias and matching class decisions with approved members. Invite holders can preview aliases. Presence stores your group memberships, class times, goals and choices to compare schedules. Percentages are optional. Pause to prevent new reads once confirmed online. Other people can keep screenshots.',
+        },
+        {
             heading: 'Research data',
             body:
-                'Aggregate, subject-level attendance figures may be used for an academic project on attendance patterns. Those records carry a course code and numbers — not your name, your roll number, or your day-by-day marks.',
+                'Research uploads are paused. Older versions could contribute period marks, timetables and reasons under a random identifier. Use Settings on the original installation to withdraw.',
         },
         {
             heading: 'Getting it removed',
             body:
-                'Disconnecting the college account in Settings stops all collection. "Delete my data" removes the cloud copy. For anything else, write to ' + LEGAL_CONTACT + '.',
+                'Remove account data in Settings to delete your profile, semester documents, subscriptions and telemetry. Security logs, daily activity, backups and a record of the removal time can remain. Withdraw legacy research separately. For anything else, write to ' + LEGAL_CONTACT + '.',
         },
     ],
 };

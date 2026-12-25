@@ -12,14 +12,30 @@ service cloud.firestore {
     // the intent survives the next person adding a rule above them.
     // ──────────────────────────────────────────────────────────────────────
 
+    function currentAccount(uid) {
+      let marker = /databases/$(database)/documents/accountClosures/$(uid);
+      return !exists(marker) || (get(marker).data.removing == false
+        && request.auth.token.auth_time * 1000 > get(marker).data.closedAt);
+    }
+    match /accountClosures/{document=**} { allow read, write: if false; }
+
+    function activeOwner(uid) {
+      return request.auth != null && request.auth.uid == uid && currentAccount(uid)
+        && !exists(/databases/$(database)/documents/admin/revokedUsers/items/$(uid));
+    }
+
+    match /circles/{document=**} { allow read, write: if false; }
+    match /circleProfiles/{document=**} { allow read, write: if false; }
+    match /circleInvites/{document=**} { allow read, write: if false; }
+
     // User data — a client may only touch its own document tree. The uid is the
     // student's roll number, minted into a custom token server-side by
     // api/auth-token after it opens the sealed ERP session token.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if activeOwner(userId);
 
       match /semesters/{semId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if activeOwner(userId);
       }
 
       // Push subscriptions are written by api/push-subscribe (Admin SDK) after
@@ -37,7 +53,7 @@ service cloud.firestore {
     // Telemetry — clients append their own; reads happen server-side only.
     match /telemetry/{userId}/{document=**} {
       allow read: if false;
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow write: if activeOwner(userId);
     }
 
     // Research dataset (AI/ML class project) — Admin SDK only. The consenting

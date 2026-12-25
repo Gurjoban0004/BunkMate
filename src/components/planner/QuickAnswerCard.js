@@ -44,8 +44,8 @@ const QuickAnswerCard = ({ dayStatus, compact = false }) => {
 
     const config = {
         safe: {
-            title: 'Yes, skip the whole day',
-            shortTitle: 'YES',
+            title: 'Within goal for remaining classes',
+            shortTitle: classes.some(c => c.verdict === 'limit') ? 'AT LIMIT' : 'YES',
             subtitle: `All ${classes.length} classes are safe to miss`,
             bg: COLORS.successLight,
             border: COLORS.success,
@@ -89,10 +89,10 @@ const QuickAnswerCard = ({ dayStatus, compact = false }) => {
                     activeOpacity={0.85}
                     accessibilityRole="button"
                     accessibilityState={{ expanded }}
-                    accessibilityLabel={`Can I skip today? ${cfg.shortTitle}`}
+                    accessibilityLabel={`Can I miss the remaining classes? ${cfg.shortTitle}`}
                 >
                     <View style={styles.compactRow}>
-                        <Text style={[styles.compactLabel, { color: tone.ink }]}>Can I skip today?</Text>
+                        <Text style={[styles.compactLabel, { color: tone.ink }]}>Can I miss the remaining classes?</Text>
                         <Text style={[styles.compactAnswer, { color: tone.ink }]}>{cfg.shortTitle}</Text>
                     </View>
                     <Text style={[styles.tapHint, { color: tone.subInk }]}>
@@ -104,11 +104,11 @@ const QuickAnswerCard = ({ dayStatus, compact = false }) => {
                             <Text style={[styles.compactDetailsText, { color: tone.subInk }]}>{cfg.subtitle}</Text>
                             {classes.map((cls) => (
                                 <Text
-                                    key={cls.subjectId}
+                                    key={cls.subjectId + cls.startTime}
                                     style={[styles.compactDetailsText, { color: tone.subInk }]}
-                                    numberOfLines={1}
+                                    numberOfLines={2}
                                 >
-                                    {shortSubjectName(cls.subjectName)} · {cls.safe ? 'safe to skip' : 'attend'} · {formatPct(cls.currentPercentage)}% → {formatPct(cls.newPercentage)}%
+                                    {shortSubjectName(cls.subjectName)} · {cls.verdict === 'limit' ? 'at limit' : cls.safe ? 'safe to skip' : 'attend'} · {formatPct(cls.officialPercentage ?? cls.currentPercentage)}% → {formatPct(cls.newPercentage)}%{cls.reserved ? ' · ' + cls.reserved + ' periods reserved' : ''}
                                 </Text>
                             ))}
                             {recommendation ? (
@@ -128,7 +128,7 @@ const QuickAnswerCard = ({ dayStatus, compact = false }) => {
                 onPress={compact ? toggleExpand : undefined}
                 activeOpacity={compact ? 0.7 : 1}
             >
-                <Text style={styles.question}>Can I skip today?</Text>
+                <Text style={styles.question}>Can I miss the remaining classes?</Text>
 
                 <View style={styles.answerRow}>
                     <Text style={[styles.answerTitle, { color: cfg.textColor }]}>
@@ -144,7 +144,7 @@ const QuickAnswerCard = ({ dayStatus, compact = false }) => {
                 {(expanded || !compact) && (
                     <View style={styles.classBreakdown}>
                         {classes.map((cls) => (
-                            <View key={cls.subjectId} style={styles.classRow}>
+                            <View key={cls.subjectId + cls.startTime} style={styles.classRow}>
                                 <Text style={styles.className} numberOfLines={1} accessibilityLabel={cls.subjectName}>
                                     {shortSubjectName(cls.subjectName)}
                                 </Text>
@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
     },
-    compactLabel: { fontSize: 12, fontWeight: '700' },
+    compactLabel: { flexShrink: 1, fontSize: 12, fontWeight: '700' },
     compactAnswer: { fontSize: 12, fontWeight: '700' },
     tapHint: { fontSize: 10, fontWeight: '500', marginTop: 4 },
     card: {

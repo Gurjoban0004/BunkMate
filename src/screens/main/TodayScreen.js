@@ -22,8 +22,10 @@ import RestDayView from '../../components/today/RestDayView';
 import HolidayCard from '../../components/today/HolidayCard';
 import DeletionWarningBanner from '../../components/today/DeletionWarningBanner';
 import AnnouncementBanner from '../../components/today/AnnouncementBanner';
+import ReminderOffer from '../../components/today/ReminderOffer';
 import ApkUpdateBanner from '../../components/today/ApkUpdateBanner';
 import ReconnectCard from '../../components/today/ReconnectCard';
+import { circlesEnabled } from '../../services/circles';
 import QuickAnswerCard from '../../components/planner/QuickAnswerCard';
 import ErpWelcomeCard from '../../components/today/ErpWelcomeCard';
 import { BannerHost } from '../../components/today/BannerSlot';
@@ -56,14 +58,17 @@ const TodayScreen = ({ navigation }) => {
     const todayKey = getTodayKey(state.devDate);
     const todayDayName = getTodayDayName(state.devDate);
 
-    const todayClasses = useMemo(() => getTodayClasses(state, state.devDate), [state]);
+    const todayClasses = useMemo(() => getTodayClasses(state, state.devDate), [state, todayKey]);
     const savedPlan = useMemo(() => getSavedSkipPlan(state), [state, todayKey]);
     const plannedToday = savedPlan?.warnings.length ? [] : savedPlan?.weeks.flatMap((week) => week.classes).filter((cls) => cls.dateKey === todayKey) || [];
     const currentClassIndex = getCurrentClassIndex(todayClasses, state.devDate);
     const isHoliday = (state.holidays || []).includes(todayKey) || !!state.attendanceRecords[todayKey]?._holiday;
 
     const dangerThreshold = state.settings?.dangerThreshold || 75;
-    const todaySkipStatus = useMemo(() => getDayStatus(state, todayDayName, dangerThreshold), [state, todayDayName, dangerThreshold]);
+    const todaySkipStatus = useMemo(() => getDayStatus(state, todayDayName, dangerThreshold, todayKey, currentTime),
+        [state, todayDayName, dangerThreshold, todayKey, currentTime]);
+    const decision = c => todaySkipStatus.classes.find(d => d.subjectId === c.subjectId && d.startTime === c.startTime)
+        || { verdict: 'unknown' };
 
     const nextClassInfo = useMemo(() => {
         const nowMins = currentTime.getHours() * 60 + currentTime.getMinutes();
@@ -171,11 +176,16 @@ const TodayScreen = ({ navigation }) => {
                     <ReconnectCard />
                     <AnnouncementBanner />
                     <ApkUpdateBanner />
+                    <ReminderOffer navigation={navigation} />
                     <ErpWelcomeCard state={state} onDismiss={handleDismissWelcomeCard} />
                     <G4TimetablePrompt />
                 </BannerHost>
 
                 <View style={styles.content}>
+                    {circlesEnabled && <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('Circles')}
+                        style={{ padding: 16, borderRadius: 16, backgroundColor: PAPER.sage, marginBottom: 12 }}>
+                        <Text style={{ fontFamily: SERIF_FONT, fontSize: 17, color: PAPER.sageInk }}>Circles  ·  Compare a class with friends  ›</Text>
+                    </TouchableOpacity>}
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open combined weekly skip plan" onPress={() => navigation.navigate('SkipPlan')} style={{ padding: 16, minHeight: 48, backgroundColor: PAPER.lavender, borderRadius: 16, marginBottom: 16 }}>
                         <Text style={{ fontFamily: SERIF_FONT, fontSize: 17, fontWeight: '700', color: PAPER.apricotInk }}>{savedPlan ? 'Your plan today' : 'Plan your week'}</Text>
                         {plannedToday.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>{plannedToday.map((cls) => <View key={cls.id} style={{ paddingVertical: 8, paddingRight: 16 }}><Text style={{ fontFamily: SERIF_FONT, fontSize: 13, color: cls.unsafe ? COLORS.dangerText : PAPER.lavenderInk }}>{shortSubjectName(cls.subjectName, 10)} · {cls.unsafe ? 'Review skip' : cls.action === 'skip' ? 'Skip' : 'Attend'}</Text><Text style={{ fontFamily: SERIF_FONT, fontSize: 12, color: COLORS.textSecondary }}>{cls.startTime}–{cls.endTime}</Text></View>)}</View> : <Text style={{ fontFamily: SERIF_FONT, fontSize: 13, lineHeight: 18, color: COLORS.textSecondary, marginTop: 4 }}>{savedPlan?.warnings.length ? 'Sync to check your plan' : savedPlan ? 'View your upcoming classes on the calendar' : 'Choose your skips on a live calendar'}</Text>}
@@ -186,7 +196,10 @@ const TodayScreen = ({ navigation }) => {
                         <RestDayView state={state} dayName={todayDayName} navigation={navigation} />
                     ) : (
                         <>
-                            <QuickAnswerCard dayStatus={todaySkipStatus} compact={true} />
+                            {todaySkipStatus.warning ? <TouchableOpacity accessibilityRole="button"
+                                onPress={() => triggerErpSync(true)} style={{ padding: 16, backgroundColor: PAPER.apricot, borderRadius: 16 }}>
+                                <Text style={{ color: PAPER.apricotInk }}>{todaySkipStatus.warning} · Sync now</Text>
+                            </TouchableOpacity> : <QuickAnswerCard dayStatus={todaySkipStatus} compact={true} />}
 
                             <SectionHeader title="Today" classCount={todayClasses.length} onHolidayPress={handleHolidayPress} />
 
@@ -199,7 +212,7 @@ const TodayScreen = ({ navigation }) => {
                                         <View style={styles.nowDot} />
                                         <Text style={styles.nowFlagText}>NOW</Text>
                                     </View>
-                                    <ClassCard classInfo={now} state={state} isCurrentClass />
+                                    <ClassCard classInfo={now} decision={decision(now)} state={state} isCurrentClass />
                                 </>
                             )}
 
@@ -211,6 +224,7 @@ const TodayScreen = ({ navigation }) => {
                                             <ClassBento
                                                 key={`${c.subjectId}-${i}`}
                                                 classInfo={c}
+                                                decision={decision(c)}
                                                 state={state}
                                                 // A lone trailing tile takes the
                                                 // whole row rather than sitting

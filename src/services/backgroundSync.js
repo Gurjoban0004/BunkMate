@@ -5,12 +5,12 @@ import { erpFetchAttendance } from './erpService';
 import { getFeatureFlags } from './adminService';
 import { loadLocalState } from '../storage/storage';
 import {
-    normalizeErpSubject,
+    usableUpdates, normalizeErpSubject,
     validateErpSubject,
     mapErpToAppState,
     mapCalendarToRecords,
 } from '../utils/erpAttendanceMapper';
-import { checkSmartAlerts } from '../utils/notifications';
+import { checkSmartAlerts, syncDailyPlanNotifications } from '../utils/notifications';
 import { getSubjectAttendance } from '../utils/attendance';
 
 export const BACKGROUND_SYNC_TASK = 'presence-background-attendance-sync';
@@ -45,30 +45,38 @@ export async function runBackgroundAttendanceCheck() {
         loadLocalState().catch(() => null),
     ]);
 
+    // Renew local reminders even when the college session has expired.
+    const renew = async snapshot => {
+        if (!snapshot?.setupComplete || !snapshot.settings?.notificationEnabled) return;
+        const latest = await loadLocalState();
+        if (latest?.userId === snapshot.userId && latest?.settings?.notificationEnabled && latest.setupComplete) {
+            await syncDailyPlanNotifications(latest).catch(() => {});
+        }
+    };
     if (!token || !localState?.setupComplete || !localState?.settings?.erpConnected || flags.autoSync === false) {
+        await renew(localState);
         return 'no-data';
     }
 
-    const res = await erpFetchAttendance(token, persistentToken, { preferCache: true });
+    let res;
+    try { res = await erpFetchAttendance(token, persistentToken, { preferCache: true }); }
+    catch (error) { await renew(localState); throw error; }
     if (!res?.success || res.sessionExpired || !Array.isArray(res.subjects) || res.subjects.length === 0) {
+        await renew(localState);
         return 'no-data';
     }
 
     const valid = res.subjects.map(normalizeErpSubject).filter(validateErpSubject);
-    if (valid.length === 0) return 'no-data';
+    if (valid.length === 0 || valid.length !== res.subjects.length) return 'no-data';
 
     const existingSubjects = Array.isArray(localState.subjects) ? localState.subjects : [];
     const mapping = mapErpToAppState(valid, existingSubjects);
-    const changedUpdates = mapping.matchedUpdates.filter((u) => {
-        if (!(u.newTotal > 0) || u.newAttended < 0 || u.newAttended > u.newTotal) return false;
-        const cur = existingSubjects.find((s) => s.id === u.subjectId);
-        return !cur || cur.initialAttended !== u.newAttended || cur.initialTotal !== u.newTotal;
-    });
-
+    const changedUpdates = usableUpdates(mapping.matchedUpdates, existingSubjects);
     const nextSubjects = existingSubjects.map((s) => {
         const u = changedUpdates.find((x) => x.subjectId === s.id);
         return u ? {
             ...s,
+            erpSubjectId: u.erpSubjectId || s.erpSubjectId || null,
             initialAttended: u.newAttended,
             initialTotal: u.newTotal,
             ...(Number.isFinite(u.dl) ? { dl: u.dl } : {}),
@@ -78,10 +86,17 @@ export async function runBackgroundAttendanceCheck() {
         } : s;
     }).concat(mapping.newSubjects);
 
-    let nextRecords = localState.attendanceRecords || {};
+    const nextRecords = { ...localState.attendanceRecords };
+    const coverage = { ...localState.settings?.lastSubjectSyncDates };
+    let calendarChanged = false;
     if (res.calendar && Object.keys(res.calendar).length > 0 && Array.isArray(res.registerSubjects)) {
         const cal = mapCalendarToRecords(res.calendar, res.registerSubjects, nextSubjects);
-        nextRecords = { ...nextRecords, ...cal.records };
+        for (const [date,day] of Object.entries(cal.records)) {
+            const merged = { ...nextRecords[date], ...day };
+            if (JSON.stringify(merged) !== JSON.stringify(nextRecords[date])) calendarChanged = true;
+            nextRecords[date] = merged;
+        }
+        Object.assign(coverage,cal.lastSubjectSyncDates);
     }
 
     let nextNotificationState = { ...(localState.notificationState || {}) };
@@ -106,17 +121,22 @@ export async function runBackgroundAttendanceCheck() {
         }
     }
 
-    const dataChanged = changedUpdates.length > 0 || mapping.newSubjects.length > 0;
+    const dataChanged = calendarChanged || changedUpdates.length > 0 || mapping.newSubjects.length > 0;
     if (dataChanged || notifStateChanged) {
-        const syncedAt = new Date().toISOString();
+        const latest = await loadLocalState();
+        if (!latest || latest.userId !== localState.userId || latest._lastModified !== localState._lastModified ||
+            !latest.settings?.erpConnected || !await getErpToken()) return 'no-data';
+        const checkedAt = new Date().toISOString();
+        const syncedAt = res.fetchedAt || (res.cached ? localState.settings.lastErpSync : checkedAt);
         await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({
             ...nextState,
             notificationState: nextNotificationState,
-            settings: { ...nextState.settings, lastErpSync: syncedAt },
-            _lastModified: syncedAt,
+            settings: { ...nextState.settings, lastErpSync: syncedAt, lastErpCheck: checkedAt, lastSubjectSyncDates: coverage },
+            _lastModified: checkedAt,
         }));
     }
 
+    await renew(localState);
     return dataChanged ? 'new-data' : 'no-data';
 }
 

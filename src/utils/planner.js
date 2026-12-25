@@ -6,7 +6,9 @@ import {
     unitsToSkippableClasses,
     unitsToNeededClasses,
 } from './attendance';
+import { projectMiss } from '../../shared/decision';
 import { getDateKey } from './dateHelpers';
+import { buildCombinedSkipPlan } from './planner/combinedSkipPlan';
 import { toPlannerDateKey } from './planner/semesterWindow';
 import { shortSubjectName } from './subjectName';
 
@@ -23,7 +25,7 @@ export function canSkipClass(attended, total, units, target = 75) {
     const newPercentage = calculatePercentage(attended, newTotal);
     return {
         // Exact comparison: 74.96% is not 75%, however it rounds for display.
-        safe: maxSkippableUnits(attended, total, target) >= cost,
+        ...projectMiss(attended, total, cost, target),
         currentPercentage,
         newPercentage,
         drop: currentPercentage - newPercentage,
@@ -34,14 +36,36 @@ export function canSkipClass(attended, total, units, target = 75) {
  * Get the skip status for a specific day.
  * Returns: { status: 'safe'|'partial'|'risky'|'noclass', classes: [...] }
  */
-export function getDayStatus(state, dayName, defaultThreshold = 75, dateKey = null) {
+export function getDayStatus(state, dayName, defaultThreshold = 75, dateKey = null, now = null) {
     const globalThreshold = state.settings?.dangerThreshold || defaultThreshold;
 
     if (dateKey && state.trackingStartDate && dateKey < state.trackingStartDate) {
         return { status: 'setup_day', classes: [], safeCount: 0, riskyCount: 0 };
     }
 
-    const classes = getClassesForDay(state, dayName);
+    let classes = getClassesForDay(state, dayName);
+    const spent = new Map();
+    if (now && dateKey) {
+        const plan = buildCombinedSkipPlan(state,{ fromDate:now, weeks:1, pairsPerWeek:0, includeToday:true });
+        const clock = [now.getHours(),now.getMinutes()].map(n => String(n).padStart(2,'0')).join(':');
+        const upcoming = classes.filter(c => c.endTime > clock &&
+            state.attendanceRecords?.[dateKey]?.[c.subjectId]?.status !== 'cancelled');
+        if (!upcoming.length || dateKey > plan.endDate || state.holidays?.includes(dateKey) ||
+            state.attendanceRecords?.[dateKey]?._holiday) return { status:'noclass', classes:[] };
+        const fetchAge = now.getTime() - Date.parse(state.settings?.lastErpSync);
+        let warning = plan.warnings[0];
+        for (const cls of upcoming) {
+            const s = plan.subjects.find(x => x.id === cls.subjectId);
+            const last = state.settings?.lastSubjectSyncDates?.[cls.subjectId];
+            if (!s?.recordedT || (state.settings?.erpConnected && (!last || !(fetchAge >= 0 && fetchAge <= 86400000)))) {
+                warning = 'Sync college attendance before checking your remaining classes.';
+            } else if (last === dateKey) {
+                warning = 'The college has posted marks for this subject today. Check the register before missing another class.';
+            } else spent.set(cls.subjectId, s.reservedPairs * 2);
+        }
+        if (warning) return { status:'unknown', warning, classes:[] };
+        classes = upcoming;
+    }
 
     if (classes.length === 0) {
         return { status: 'noclass', classes: [], safeCount: 0, riskyCount: 0 };
@@ -56,10 +80,15 @@ export function getDayStatus(state, dayName, defaultThreshold = 75, dateKey = nu
             return { ...cls, safe: false, currentPercentage: 0, newPercentage: 0, drop: 0, target };
         }
 
-        const skipInfo = canSkipClass(stats.attendedUnits, stats.totalUnits, cls.units, target);
+        const reserved = spent.get(cls.subjectId) || 0;
+        const skipInfo = canSkipClass(stats.attendedUnits, stats.totalUnits + reserved, cls.units, target);
+        if (skipInfo.safe) spent.set(cls.subjectId, reserved + cls.units);
         return {
             ...cls,
             safe: skipInfo.safe,
+            verdict: skipInfo.verdict,
+            reserved,
+            officialPercentage: stats.percentage,
             currentPercentage: skipInfo.currentPercentage,
             newPercentage: skipInfo.newPercentage,
             drop: skipInfo.drop,

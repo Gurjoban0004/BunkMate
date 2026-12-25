@@ -10,38 +10,21 @@
  */
 
 const crypto = require('crypto');
-const webpush = require('web-push');
+const { cleanSubscription } = require('./_push-device');
+const { blockIfRevoked } = require('./_revocation');
 const { FieldValue } = require('firebase-admin/firestore');
 const { verifyIdToken } = require('./_verify-id-token');
-const { setCorsHeaders, decodeSessionRollNumber } = require('./_session-utils');
+const { setCorsHeaders, decodeSessionRollNumber, decryptSession } = require('./_session-utils');
 const { tooManyAttempts } = require('./_rate-limit');
 const { adminDb } = require('./_firebase-admin');
 
 // The uid is the roll number. This only keeps it safe to interpolate into a
 // document path — ownership is proved below by the ID token's own uid.
 const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const USER_POLICY = { max: 20, windowMs: 10 * 60 * 1000 };
+const USER_POLICY = { strict: true, max: 40, windowMs: 10 * 60 * 1000 };
 
 function endpointHash(endpoint) {
     return crypto.createHash('sha256').update(String(endpoint)).digest('hex').slice(0, 32);
-}
-
-function testPushAllowed(userId) {
-    return String(process.env.PUSH_ALLOWED_USER_IDS || '')
-        .split(',')
-        .map((id) => id.trim())
-        .includes(userId);
-}
-
-/** Only the fields web-push consumes; rejects anything malformed or oversized. */
-function cleanSubscription(sub) {
-    if (!sub || typeof sub !== 'object') return null;
-    const endpoint = typeof sub.endpoint === 'string' ? sub.endpoint : '';
-    const p256dh = typeof sub.keys?.p256dh === 'string' ? sub.keys.p256dh : '';
-    const auth = typeof sub.keys?.auth === 'string' ? sub.keys.auth : '';
-    if (!/^https:\/\/\S{1,2000}$/.test(endpoint)) return null;
-    if (!p256dh || p256dh.length > 256 || !auth || auth.length > 64) return null;
-    return { endpoint, keys: { p256dh, auth } };
 }
 
 function text(value, max = 100) {
@@ -61,6 +44,8 @@ function cleanProfile(profile) {
         name: text(subject?.name, 120),
         initialAttended: Math.max(0, Number(subject?.initialAttended) || 0),
         initialTotal: Math.max(0, Number(subject?.initialTotal) || 0),
+        reserved: Math.min(500, Math.max(0, Number(subject?.reserved) || 0)),
+        coverage: text(subject?.coverage,10),
         target: subject?.target == null ? null : Math.min(100, Math.max(1, Number(subject.target) || 75)),
     })).filter((subject) => subject.id && subject.name);
     const subjectIds = new Set(subjects.map((subject) => subject.id));
@@ -84,7 +69,7 @@ function cleanProfile(profile) {
         timetable,
         holidays: (Array.isArray(profile.holidays) ? profile.holidays : []).slice(0, 180)
             .map((day) => text(day, 10)).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)),
-        settings: { dangerThreshold: threshold > 0 && threshold <= 100 ? threshold : 75 },
+        settings: { semesterEndDate: text(profile.settings?.semesterEndDate,10), dangerThreshold: threshold > 0 && threshold <= 100 ? threshold : 75 },
         timetableMeta: { timesAreInferred: profile.timetableMeta?.timesAreInferred === true },
         dataSyncedAt: text(profile.dataSyncedAt, 40) || null,
     };
@@ -95,7 +80,8 @@ module.exports = async function handler(req, res) {
     if (req.method === 'OPTIONS') return res.status(204).end();
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-    const { userId, subscription, enabled, sendTest, profile } = req.body || {};
+    res.setHeader('Cache-Control','private, no-store');
+    const { userId, subscription, enabled, profile, consentVersion } = req.body || {};
     if (!userId || typeof userId !== 'string' || !USER_ID_RE.test(userId)) {
         return res.status(400).json({ error: 'Invalid user' });
     }
@@ -107,9 +93,12 @@ module.exports = async function handler(req, res) {
     if (!idToken) return res.status(401).json({ error: 'Authentication required' });
 
     const sessionRoll = decodeSessionRollNumber(idToken);
-    if (sessionRoll !== userId) {
+    let issuedAt;
+    if (sessionRoll === userId) issuedAt = decryptSession(idToken).iat;
+    else {
         try {
             const decoded = await verifyIdToken(idToken);
+            issuedAt = decoded.auth_time * 1000;
             if (decoded.uid !== userId) return res.status(403).json({ error: 'Forbidden' });
         } catch {
             return res.status(401).json({ error: 'Authentication required' });
@@ -117,45 +106,31 @@ module.exports = async function handler(req, res) {
     }
 
     if (await tooManyAttempts(res, 'push-subscribe-user', userId, USER_POLICY)) return;
-    if (sendTest === true && !testPushAllowed(userId)) {
-        return res.status(403).json({ error: 'Test push not allowed for this user' });
-    }
-
+    if (await blockIfRevoked(res, userId)) return;
     try {
         const ref = adminDb.doc(`users/${userId}/push/${endpointHash(clean.endpoint)}`);
         if (enabled === false) {
-            await ref.set({ enabled: false, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-        } else {
-            const cleanNotificationProfile = cleanProfile(profile);
-            await ref.set({
-                subscription: clean,
-                enabled: true,
-                updatedAt: FieldValue.serverTimestamp(),
-                ...(cleanNotificationProfile ? {
-                    profile: cleanNotificationProfile,
-                    profileUpdatedAt: FieldValue.serverTimestamp(),
-                } : {}),
-            }, { merge: true });
+            await ref.delete();
+            return res.status(200).json({ok:true});
         }
-
-        if (enabled !== false && sendTest === true) {
-            const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
-            if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY || !VAPID_SUBJECT) {
-                return res.status(500).json({ error: 'VAPID keys not configured' });
-            }
-            webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-            await new Promise((resolve) => setTimeout(resolve, 6000));
-            await webpush.sendNotification(clean, JSON.stringify({
-                title: '',
-                body: 'Notifications are ready. Personalised class guidance will arrive at the right moments.',
-                url: '/app',
-                tag: 'presence-test',
-            }), { TTL: 60 });
-        }
-
-        return res.status(200).json({ ok: true, testSent: enabled !== false && sendTest === true });
+        const summary = cleanProfile(profile);
+        if (!summary || enabled !== true) return res.status(400).json({error:'Missing reminder settings'});
+        const saved = await adminDb.runTransaction(async tx => {
+            const closed = (await tx.get(adminDb.doc('accountClosures/' + userId))).data();
+            if (closed && (closed.removing || !(issuedAt > closed.closedAt))) return false;
+            tx.set(ref, {
+                subscription:clean, enabled:true, updatedAt:FieldValue.serverTimestamp(),
+                profile:summary, profileUpdatedAt:FieldValue.serverTimestamp(),
+                ...(consentVersion === 2 && {consentVersion:2}),
+            }, {merge:true});
+            return true;
+        });
+        if (!saved) return res.status(401).json({ error:'Sign in again' });
+        // Older clients requested an admin-only test on every enrollment.
+        // Registration must be independent of test-message access.
+        return res.status(200).json({ok:true, testSent:false});
     } catch (err) {
-        console.error('push-subscribe failed:', err.message);
+        console.error('push-subscribe failed', err.code || 'unknown');
         return res.status(500).json({ error: 'Could not save subscription' });
     }
 };

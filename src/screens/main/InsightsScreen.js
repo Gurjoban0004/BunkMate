@@ -572,7 +572,7 @@ const getStyles = () => StyleSheet.create({
     // Weekday bars
     barsContainer: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-end', height: 140, paddingTop: SPACING.md },
     barCol: { alignItems: 'center', flex: 1 },
-    barPct: { fontSize: 11, fontWeight: '600', color: COLORS.textMuted, marginBottom: 4 },
+    barPct: { fontSize: 12, fontWeight: '600', color: COLORS.textMuted, marginBottom: 4 },
     barTrack: { width: 24, borderRadius: 12, backgroundColor: COLORS.inputBackground, overflow: 'hidden', justifyContent: 'flex-end' },
     barFill: { width: '100%', borderRadius: 12 },
     barLabel: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary, marginTop: 6 },
@@ -583,7 +583,7 @@ const getStyles = () => StyleSheet.create({
     trendName: { flex: 1, fontSize: 14, color: COLORS.textPrimary, fontWeight: '500' },
     trendArrow: { fontSize: 16, fontWeight: '700' },
     trendDelta: { fontSize: 13, fontWeight: '700', width: 44, textAlign: 'right' },
-    trendRange: { fontSize: 11, color: COLORS.textMuted, width: 72, textAlign: 'right' },
+    trendRange: { fontSize: 13, color: COLORS.textSecondary, width: 82, textAlign: 'right' },
 
     // Rhythm
     rhythmRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: SPACING.sm },
@@ -675,7 +675,7 @@ const getStyles = () => StyleSheet.create({
 
     // Weeks selector
     weeksRow: { flexDirection: 'row', gap: SPACING.sm },
-    weekButton: { flex: 1, paddingVertical: SPACING.sm, alignItems: 'center', borderRadius: BORDER_RADIUS.md, backgroundColor: COLORS.inputBackground, borderWidth: 1, borderColor: COLORS.borderSubtle },
+    weekButton: { flex: 1, minHeight: 44, justifyContent: 'center', paddingVertical: SPACING.sm, alignItems: 'center', borderRadius: BORDER_RADIUS.md, backgroundColor: COLORS.inputBackground, borderWidth: 1, borderColor: COLORS.borderSubtle },
     weekButtonActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
     weekButtonText: { fontSize: FONT_SIZES.sm, fontWeight: '600', color: COLORS.textSecondary },
     weekButtonTextActive: { color: COLORS.textOnPrimary },

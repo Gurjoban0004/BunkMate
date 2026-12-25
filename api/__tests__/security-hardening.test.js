@@ -266,7 +266,8 @@ describe('C3 — push-send fails closed', () => {
         jest.doMock('../_firebase-admin', () => ({
             adminDb: {
                 doc: () => ({ get: async () => ({ exists: false }) }),
-                collectionGroup: () => ({ where: () => ({ limit: () => ({ get: async () => ({ forEach: (fn) => docs.forEach(fn) }) }) }) }),
+                collectionGroup: () => ({ limit: () => ({ get: async () => ({ forEach: (fn) => docs.forEach(fn) }) }) }),
+                runTransaction: fn => fn({get: async () => ({data:() => ({enabled:true})}), update:jest.fn()}),
             },
         }));
         return require('../push-send');
@@ -303,10 +304,11 @@ describe('C3 — push-send fails closed', () => {
     });
 
     test('only an allowlisted user can reach the push service', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-12-24T02:30:00Z'));
         process.env.CRON_SECRET = 'top-secret';
         process.env.VAPID_PUBLIC_KEY = 'pub'; process.env.VAPID_PRIVATE_KEY = 'priv'; process.env.VAPID_SUBJECT = 'mailto:a@b.c';
         process.env.PUSH_ALLOWED_USER_IDS = '2410990296';
-        const subscription = { endpoint: 'https://push.example/device', keys: { p256dh: 'key', auth: 'auth' } };
+        const subscription = { endpoint: 'https://web.push.apple.com/device', keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } };
         const timetable = {};
         for (const day of ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) {
             timetable[day] = [{ slotId: 'one', subjectId: 'math' }];
@@ -319,12 +321,13 @@ describe('C3 — push-send fails closed', () => {
             dataSyncedAt: new Date().toISOString(),
         };
         const docs = ['2410990296', '2410990002'].map((userId) => ({
-            data: () => ({ subscription, profile, profileUpdatedAt: new Date() }),
-            ref: { path: `users/${userId}/push/sub`, delete: jest.fn() },
+            data: () => ({ enabled:true, subscription, profile, profileUpdatedAt: new Date() }),
+            ref: { path: `users/${userId}/push/sub`, update:jest.fn(), delete: jest.fn() },
         }));
         const handler = load(docs);
         const res = makeRes();
         await handler({ method: 'GET', headers: { authorization: 'Bearer top-secret' }, query: { slot: 'morning' } }, res);
+        jest.useRealTimers();
         expect(require('web-push').sendNotification).toHaveBeenCalledTimes(1);
         expect(res.body).toEqual(expect.objectContaining({ ok: true, slot: 'morning', dryRun: false, matched: 1, sent: 1, skipped: 0, pruned: 0, failed: 0 }));
     });
@@ -333,9 +336,9 @@ describe('C3 — push-send fails closed', () => {
         process.env.CRON_SECRET = 'top-secret';
         process.env.VAPID_PUBLIC_KEY = 'pub'; process.env.VAPID_PRIVATE_KEY = 'priv'; process.env.VAPID_SUBJECT = 'mailto:a@b.c';
         process.env.PUSH_ALLOWED_USER_IDS = '2410990296';
-        const subscription = { endpoint: 'https://push.example/device', keys: { p256dh: 'key', auth: 'auth' } };
+        const subscription = { endpoint: 'https://web.push.apple.com/device', keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } };
         const docs = ['one', 'two'].map((id) => ({
-            data: () => ({ subscription }),
+            data: () => ({ enabled:true, subscription }),
             ref: { path: `users/2410990296/push/${id}`, delete: jest.fn() },
         }));
         const handler = load(docs);

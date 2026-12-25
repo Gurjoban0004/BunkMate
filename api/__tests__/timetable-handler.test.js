@@ -8,6 +8,11 @@
 process.env.ENCRYPTION_SECRET = process.env.ENCRYPTION_SECRET || '0123456789abcdef0123456789abcdef';
 process.env.ERP_BASE_URL = process.env.ERP_BASE_URL || 'https://cuiet.codebrigade.in';
 
+jest.mock('../_firebase-admin', () => ({
+    adminDb: { doc: () => ({ get: async () => ({ exists:false }) }) }, isAdminRoll: () => false,
+}));
+jest.mock('../_activity', () => ({ recordEndpointEvent: async () => {} }));
+
 const makeReq = (body) => ({ method: 'POST', body });
 const makeRes = () => {
     const res = {

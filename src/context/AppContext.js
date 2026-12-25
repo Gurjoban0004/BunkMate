@@ -1,7 +1,8 @@
 import { activateG4Timetable, timetableFingerprint, isG4PortalGroup } from '../utils/cohortTimetable';
 import React, { createContext, useContext, useReducer, useEffect, useState, useRef, useCallback } from 'react';
 import { initNetworkListener, onNetworkStatusChange } from '../utils/firebaseHelpers';
-import { loadLocalState, loadCloudState, saveAppState, migrateToFirestore } from '../storage/storage';
+import { circlesEnabled, retryPause } from '../services/circles';
+import { loadLocalState, loadCloudState, saveAppState } from '../storage/storage';
 import { logger } from '../utils/logger';
 import { COLORS as THEME_COLORS } from '../theme/theme';
 import { useErpAutoSync } from '../hooks/useErpAutoSync';
@@ -237,7 +238,7 @@ export function appReducer(state, action) {
             return {
                 ...state,
                 subjects: state.subjects.map((sub) =>
-                    sub.id === action.payload.subjectId ? { ...sub, target: action.payload.target } : sub
+                    sub.id === action.payload.subjectId ? { ...sub, target: action.payload.target, explicitTarget: action.payload.target != null } : sub
                 ),
             };
 
@@ -321,8 +322,16 @@ export function appReducer(state, action) {
         case 'ERP_OVERWRITE_ATTENDANCE': {
             const { updates } = action.payload;
             const now = new Date().toISOString();
+            const changes = updates.flatMap(u => {
+                const old = state.subjects.find(s => s.id === u.subjectId);
+                if (!old) return [];
+                const before = [old.initialAttended,old.initialTotal,old.dl || 0,old.ml || 0];
+                const after = [u.newAttended,u.newTotal,u.dl ?? before[2],u.ml ?? before[3]];
+                return before.every((v,i) => v === after[i]) ? [] : [{ id: old.id, at: now, before, after }];
+            });
             return {
                 ...state,
+                attendanceChanges: [...changes, ...(state.attendanceChanges || [])].slice(0,80),
                 subjects: state.subjects.map((sub) => {
                     const update = updates.find((u) => u.subjectId === sub.id);
                     if (!update) return sub;
@@ -332,7 +341,7 @@ export function appReducer(state, action) {
                         initialTotal:    update.newTotal,
                         source:          'erp',
                         lastUpdated:     now,
-                        ...(update.erpSubjectId && !sub.erpSubjectId ? { erpSubjectId: update.erpSubjectId } : {}),
+                        ...(update.erpSubjectId ? { erpSubjectId: update.erpSubjectId } : {}),
                         ...(Number.isFinite(update.dl) ? { dl: update.dl } : {}),
                         ...(Number.isFinite(update.ml) ? { ml: update.ml } : {}),
                         ...(Number.isFinite(update.approvedDl) ? { approvedDl: update.approvedDl } : {}),
@@ -357,7 +366,7 @@ export function appReducer(state, action) {
             } = action.payload;
 
             const subjects = state.subjects.map((sub) =>
-                erpSubjectIdStamps[sub.id] && !sub.erpSubjectId ? { ...sub, erpSubjectId: erpSubjectIdStamps[sub.id] } : sub
+                erpSubjectIdStamps[sub.id] ? { ...sub, erpSubjectId: erpSubjectIdStamps[sub.id] } : sub
             );
 
             const subjectsIn = (records) => {
@@ -503,7 +512,7 @@ export function AppProvider({ children }) {
     useEffect(() => { stateRef.current = state; }, [state]);
 
     const justResetRef = useRef(false);
-    const lastActionTypeRef = useRef(null);
+    const pendingSave = useRef(false);
     // Set once the student changes anything after boot. The background cloud
     // comparison then leaves local state alone: it is already the newest copy
     // and the save that follows every change pushes it up.
@@ -512,7 +521,8 @@ export function AppProvider({ children }) {
     const safeDispatch = useCallback((action) => {
         if (action.type === 'RESET_STATE') justResetRef.current = true;
         if (action.type !== 'LOAD_STATE' && !TRANSIENT_ACTIONS.has(action.type)) dirtyRef.current = true;
-        lastActionTypeRef.current = action.type;
+        if (action.type === 'LOAD_STATE' || action.type === 'RESET_STATE') pendingSave.current = false;
+        else if (!TRANSIENT_ACTIONS.has(action.type)) pendingSave.current = true;
         dispatch(action);
     }, []);
 
@@ -553,7 +563,7 @@ export function AppProvider({ children }) {
                 }
             }).catch((e) => logger.warn('⚠️ Cloud check failed:', e.message));
 
-            migrateToFirestore(local).catch((e) => logger.warn('⚠️ Migration failed:', e));
+
 
             // Background: when already signed out, still verify local token & revocation via erpCheckSession.
             // Normal connected boots run triggerErpSync() immediately below, which already checks
@@ -595,12 +605,19 @@ export function AppProvider({ children }) {
         };
     }, [safeDispatch]);
 
+    useEffect(() => {
+        if (circlesEnabled && state.isAuthenticated && state.isOnline !== false) {
+            retryPause(state.userId).catch(() => {});
+        }
+    }, [state.isOnline, state.isAuthenticated, state.userId]);
+
     // ─── AUTO-SAVE ───────────────────────────────────────────────
     const isFirstRender = useRef(true);
     useEffect(() => {
         if (isFirstRender.current) { isFirstRender.current = false; return; }
         if (justResetRef.current) { justResetRef.current = false; return; }
-        if (TRANSIENT_ACTIONS.has(lastActionTypeRef.current)) return;
+        if (!pendingSave.current || isLoading) return;
+        pendingSave.current = false;
         if (!isLoading && state.userId && state.isAuthenticated) saveAppState(state);
     }, [state, isLoading]);
 
@@ -611,14 +628,30 @@ export function AppProvider({ children }) {
     // timetable/goal edit. This is a no-op unless this PWA is already subscribed.
     useEffect(() => {
         if (Platform.OS !== 'web' || isLoading || !state.isAuthenticated) return undefined;
-        const timer = setTimeout(() => syncWebPushProfile(state), 3000);
-        return () => clearTimeout(timer);
+        if (!state.setupComplete) return;
+        let timer;
+        const schedule = () => {
+            clearTimeout(timer);
+            if (!document.hidden) timer = setTimeout(() => syncWebPushProfile(state), 1500);
+        };
+        schedule();
+        window.addEventListener('online', schedule);
+        document.addEventListener('visibilitychange', schedule);
+        const refresh = setInterval(schedule, 6 * 3600000);
+        return () => {
+            clearInterval(refresh);
+            clearTimeout(timer);
+            window.removeEventListener('online', schedule);
+            document.removeEventListener('visibilitychange', schedule);
+        };
     }, [
         isLoading,
         state.isAuthenticated,
         state.userId,
+        state.setupComplete,
         state.subjects,
         state.timeSlots,
+        state.settings?.semesterEndDate,
         state.timetable,
         state.holidays,
         state.settings?.dangerThreshold,

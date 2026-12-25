@@ -50,3 +50,12 @@ test('never guesses from stale data and sends nothing on holidays or inferred ti
     inferred.timetableMeta = { timesAreInferred: true };
     expect(buildPersonalizedNotification(inferred, 'morning', THURSDAY_8_AM_IST)).toBeNull();
 });
+
+test('late cron, term end and unposted periods cannot yield a misleading safe alert', () => {
+    const p = profile();
+    expect(buildPersonalizedNotification(p,'morning',new Date('2026-09-24T03:30:00Z'))).toBeNull();
+    p.subjects[0].reserved = 3;
+    expect(buildPersonalizedNotification(p,'morning',THURSDAY_8_AM_IST).body).toContain('safer choice');
+    p.settings.semesterEndDate = '2026-09-23';
+    expect(buildPersonalizedNotification(p,'morning',THURSDAY_8_AM_IST)).toBeNull();
+});

@@ -4,7 +4,7 @@
  * Two opaque sealed blobs — the session token and the persistent (credential)
  * token — plus the install's device id. On native they live in the OS keystore
  * (expo-secure-store: Android Keystore / iOS Keychain), not in AsyncStorage's
- * plaintext SQLite file. On web there is no keystore, so localStorage it is.
+ * plaintext SQLite file. Web keeps the credential token in memory only.
  *
  * Existing installs are migrated on first read: any value still in AsyncStorage
  * is moved into SecureStore and removed from AsyncStorage.
@@ -27,12 +27,20 @@ const DEVICE_ID_KEY        = '@presence_device_id';
 // SecureStore keys may only contain [A-Za-z0-9._-].
 const secureKey = (key) => key.replace(/[^A-Za-z0-9._-]/g, '_');
 const useSecure = Platform.OS !== 'web';
+let webCredential = null;
 
 async function readSecret(key) {
-    if (!useSecure) return AsyncStorage.getItem(key);
+    if (!useSecure) {
+        if (key !== ERP_PERSISTENT_KEY) return AsyncStorage.getItem(key);
+        await AsyncStorage.removeItem(key);
+        return webCredential;
+    }
     try {
         const value = await SecureStore.getItemAsync(secureKey(key));
-        if (value !== null) return value;
+        if (value !== null) {
+            await AsyncStorage.removeItem(key).catch(() => {});
+            return value;
+        }
         // One-time migration from the pre-keystore layout.
         const legacy = await AsyncStorage.getItem(key);
         if (legacy !== null) {
@@ -41,22 +49,23 @@ async function readSecret(key) {
         }
         return legacy;
     } catch {
-        // A broken keystore must not brick the app: fall back to what is readable.
-        return AsyncStorage.getItem(key);
+        return null;
     }
 }
 
 async function writeSecret(key, value) {
-    if (!useSecure) return AsyncStorage.setItem(key, value);
-    try {
-        await SecureStore.setItemAsync(secureKey(key), value);
-        await AsyncStorage.removeItem(key).catch(() => {});
-    } catch {
-        await AsyncStorage.setItem(key, value);
+    if (!useSecure) {
+        if (key !== ERP_PERSISTENT_KEY) return AsyncStorage.setItem(key, value);
+        await AsyncStorage.removeItem(key);
+        webCredential = value;
+        return;
     }
+    await SecureStore.setItemAsync(secureKey(key), value);
+    await AsyncStorage.removeItem(key);
 }
 
 async function removeSecret(key) {
+    if (key === ERP_PERSISTENT_KEY) webCredential = null;
     await Promise.all([
         useSecure ? SecureStore.deleteItemAsync(secureKey(key)).catch(() => {}) : Promise.resolve(),
         AsyncStorage.removeItem(key).catch(() => {}),
@@ -66,11 +75,13 @@ async function removeSecret(key) {
 /** Save the session token, the student's name, and (if given) the persistent token. */
 export async function saveErpToken(token, studentName = '', persistentToken = null) {
     try {
+        await removeSecret(ERP_PERSISTENT_KEY);
         await writeSecret(ERP_TOKEN_KEY, token);
         await AsyncStorage.setItem(ERP_STUDENT_NAME_KEY, studentName || '');
         if (persistentToken) await writeSecret(ERP_PERSISTENT_KEY, persistentToken);
     } catch (err) {
-        console.error('Failed to save ERP token:', err);
+        await clearErpToken();
+        console.error('Unable to persist the college sign-in');
         throw err;
     }
 }
