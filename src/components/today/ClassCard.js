@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { PAPER, TABULAR, SERIF_FONT } from '../../theme/theme';
+import { PAPER, TABULAR, UI_FONT } from '../../theme/theme';
 import { getSubjectSkipBudget } from '../../utils/attendance';
 import { shortSubjectName } from '../../utils/subjectName';
 import { getTodayKey, formatTimeRange } from '../../utils/dateHelpers';
@@ -102,7 +102,7 @@ const ClassCard = ({ classInfo, state, decision, isCurrentClass = false }) => {
     );
 };
 
-const SERIF = { fontFamily: SERIF_FONT };
+const BODY = { fontFamily: UI_FONT };
 
 const getStyles = () => StyleSheet.create({
     container: {
@@ -114,25 +114,25 @@ const getStyles = () => StyleSheet.create({
     },
     headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
     subjectInfo: { flex: 1, minWidth: 0 },
-    subjectName: { ...SERIF, fontSize: 16, fontWeight: '700', letterSpacing: -0.16, color: PAPER.ink },
+    subjectName: { ...BODY, fontSize: 16, fontWeight: '700', letterSpacing: -0.16, color: PAPER.ink },
     timeRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-    time: { ...SERIF, fontSize: 12, color: PAPER.secondary },
+    time: { ...BODY, fontSize: 12, color: PAPER.secondary },
     durationBadge: {
         backgroundColor: PAPER.blockBg, paddingHorizontal: 6, paddingVertical: 2,
         borderRadius: 3, marginLeft: 8,
     },
-    durationBadgeText: { ...SERIF, fontSize: 9, fontWeight: '700', letterSpacing: 0.5, color: PAPER.secondary },
+    durationBadgeText: { ...BODY, fontSize: 9, fontWeight: '700', letterSpacing: 0.5, color: PAPER.secondary },
     statusTag: {
         alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 4, borderRadius: 6,
         borderWidth: 1, borderColor: PAPER.warningLine, backgroundColor: PAPER.warningSoft,
     },
-    statusTagText: { ...SERIF, fontSize: 9, fontWeight: '700', color: PAPER.riskInk },
+    statusTagText: { ...BODY, fontSize: 9, fontWeight: '700', color: PAPER.riskInk },
     progressRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 10 },
     progressBarTrack: { flex: 1, height: 6, backgroundColor: PAPER.trackBg, borderRadius: 4, overflow: 'hidden' },
     progressBarFill: { height: '100%', borderRadius: 4 },
-    percentage: { ...SERIF, fontSize: 18, fontWeight: '700', color: PAPER.ink, minWidth: 46, textAlign: 'right' },
+    percentage: { ...BODY, fontSize: 18, fontWeight: '700', color: PAPER.ink, minWidth: 46, textAlign: 'right' },
     percentageRisk: { color: PAPER.pctRiskInk },
-    verdict: { ...SERIF, fontSize: 11, fontWeight: '700', marginTop: 8 },
+    verdict: { ...BODY, fontSize: 14, lineHeight: 19, fontWeight: '600', marginTop: 8 },
 });
 
 export default ClassCard;

@@ -855,9 +855,13 @@ export const SPACING = {
 // 'Times New Roman' silently falls back to Roboto on Android — which is how
 // the whole Today screen ended up sans-serif in the APK.
 export const SERIF_FONT = Platform.select({
-    ios: 'Times New Roman',
+    ios: 'Georgia',
     android: 'serif',
-    default: 'Times New Roman',
+    default: 'Georgia, serif',
+});
+
+export const UI_FONT = Platform.select({
+    ios: 'System', android: 'sans-serif', default: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
 });
 
 export const TYPOGRAPHY = {
@@ -870,26 +874,26 @@ export const TYPOGRAPHY = {
     headingLarge:  { fontFamily: SERIF_FONT, fontWeight: '700', fontSize: 22, lineHeight: 28, letterSpacing: 0 },
 
     // Card titles and row headings
-    headingMedium: { fontFamily: SERIF_FONT, fontWeight: '700', fontSize: 16, lineHeight: 22, letterSpacing: -0.2 },
-    headingSmall:  { fontFamily: SERIF_FONT, fontWeight: '600', fontSize: 14, lineHeight: 19, letterSpacing: -0.1 },
+    headingMedium: { fontFamily: UI_FONT, fontWeight: '700', fontSize: 16, lineHeight: 22, letterSpacing: -0.2 },
+    headingSmall:  { fontFamily: UI_FONT, fontWeight: '600', fontSize: 14, lineHeight: 19, letterSpacing: -0.1 },
 
     // Body copy
-    bodyLarge:     { fontFamily: SERIF_FONT, fontWeight: '400', fontSize: 16, lineHeight: 24 },
-    bodyMedium:    { fontFamily: SERIF_FONT, fontWeight: '400', fontSize: 14, lineHeight: 21 },
-    bodySmall:     { fontFamily: SERIF_FONT, fontWeight: '400', fontSize: 12, lineHeight: 18 },
+    bodyLarge:     { fontFamily: UI_FONT, fontWeight: '400', fontSize: 16, lineHeight: 24 },
+    bodyMedium:    { fontFamily: UI_FONT, fontWeight: '400', fontSize: 14, lineHeight: 21 },
+    bodySmall:     { fontFamily: UI_FONT, fontWeight: '400', fontSize: 12, lineHeight: 18 },
 
     // Labels, buttons, chips
-    labelLarge:    { fontFamily: SERIF_FONT, fontWeight: '600', fontSize: 14, lineHeight: 18, letterSpacing: 0 },
-    labelMedium:   { fontFamily: SERIF_FONT, fontWeight: '600', fontSize: 12, lineHeight: 16, letterSpacing: 0 },
-    labelSmall:    { fontFamily: SERIF_FONT, fontWeight: '600', fontSize: 11, lineHeight: 14, letterSpacing: 0.1 },
+    labelLarge:    { fontFamily: UI_FONT, fontWeight: '600', fontSize: 14, lineHeight: 18, letterSpacing: 0 },
+    labelMedium:   { fontFamily: UI_FONT, fontWeight: '600', fontSize: 12, lineHeight: 16, letterSpacing: 0 },
+    labelSmall:    { fontFamily: UI_FONT, fontWeight: '600', fontSize: 11, lineHeight: 14, letterSpacing: 0.1 },
 
     // Captions, hints
-    captionLarge:  { fontFamily: SERIF_FONT, fontWeight: '400', fontSize: 12, lineHeight: 16 },
-    captionMedium: { fontFamily: SERIF_FONT, fontWeight: '500', fontSize: 11, lineHeight: 14, letterSpacing: 0.1 },
-    captionSmall:  { fontFamily: SERIF_FONT, fontWeight: '500', fontSize: 10, lineHeight: 13, letterSpacing: 0.2 },
+    captionLarge:  { fontFamily: UI_FONT, fontWeight: '400', fontSize: 12, lineHeight: 16 },
+    captionMedium: { fontFamily: UI_FONT, fontWeight: '500', fontSize: 11, lineHeight: 14, letterSpacing: 0.1 },
+    captionSmall:  { fontFamily: UI_FONT, fontWeight: '500', fontSize: 10, lineHeight: 13, letterSpacing: 0.2 },
 
     // Micro badges (SAFE / EDGE / LOW), uppercase
-    micro:         { fontFamily: SERIF_FONT, fontWeight: '700', fontSize: 9, lineHeight: 12, letterSpacing: 0.5, textTransform: 'uppercase' },
+    micro:         { fontFamily: UI_FONT, fontWeight: '700', fontSize: 9, lineHeight: 12, letterSpacing: 0.5, textTransform: 'uppercase' },
 };
 
 // Numerals that don't jitter. The attendance percentage is the hero number and

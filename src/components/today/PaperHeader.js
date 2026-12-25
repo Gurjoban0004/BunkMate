@@ -1,32 +1,15 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import PaperWash, { usePaperTopPadding } from '../common/PaperWash';
+import { usePaperTopPadding } from '../common/PaperWash';
 import { PAPER, SERIF_FONT } from '../../theme/theme';
 
-/**
- * The greeting, on a sheet of paper.
- *
- * The sheet itself is PaperWash — shared with onboarding, so setup and Today
- * are the same surface rather than two things that resemble each other.
- *
- * Two things the replica gets for free that React Native does not:
- *
- *   1. The replica's 82px top padding sat under a *fixed* 54px status bar, so
- *      the real intent is "28px below the status bar". Hardcoding 82 leaves a
- *      gaping hole on Android (24dp bar) and is tight on a tall notch, so the
- *      inset is measured instead. TodayScreen's SafeAreaView deliberately
- *      skips the top edge and leaves it to this header.
- *   2. CSS lets a glyph overflow a short line box; RN clips to it. The
- *      replica's line-height:.96 therefore ate the descender of any name with
- *      a g/j/p/y in it. Line heights here always clear the font size, and the
- *      tight stacking comes from a negative margin instead.
- */
+// The header owns the top inset. Leave room for name descenders on Android.
 export default function PaperHeader({ greeting, name, dateString, statusLine, initial, onAvatarPress }) {
     const styles = getStyles();
     const topPad = usePaperTopPadding();
 
     return (
-        <PaperWash style={[styles.header, { paddingTop: topPad }]}>
+        <View style={[styles.header, { paddingTop: topPad }]}>
             <View style={styles.row}>
                 <View style={styles.textCol}>
                     <Text style={styles.salutation} numberOfLines={1}>{greeting}</Text>
@@ -45,7 +28,7 @@ export default function PaperHeader({ greeting, name, dateString, statusLine, in
                     <Text style={styles.avatarText}>{initial}</Text>
                 </TouchableOpacity>
             </View>
-        </PaperWash>
+        </View>
     );
 }
 
@@ -59,24 +42,24 @@ const SERIF = {
 const getStyles = () => StyleSheet.create({
     header: {
         paddingHorizontal: 20,
-        paddingBottom: 24,
+        paddingBottom: 16,
     },
     row: { flexDirection: 'row', alignItems: 'flex-start' },
     textCol: { flex: 1, minWidth: 0 },
     salutation: {
-        ...SERIF, fontSize: 34, fontWeight: '700', color: PAPER.paperInk,
-        letterSpacing: -1.1, lineHeight: 40,
+        fontSize: 15, fontWeight: '500', color: PAPER.secondary,
+        lineHeight: 21,
     },
     // A full line box clears the serif descenders on both platforms.
     name: {
-        ...SERIF, fontSize: 37, fontWeight: '700', color: PAPER.paperInk,
+        ...SERIF, fontSize: 34, fontWeight: '700', color: PAPER.ink,
         letterSpacing: -1.2, lineHeight: 44, marginTop: 0,
     },
-    date: { ...SERIF, fontSize: 14, lineHeight: 19, color: PAPER.paperSubInk, marginTop: 8, letterSpacing: 0.1 },
-    status: { ...SERIF, fontSize: 11, lineHeight: 15, color: PAPER.muted, marginTop: 3 },
+    date: { fontSize: 14, lineHeight: 20, color: PAPER.secondary, marginTop: 4, letterSpacing: 0.1 },
+    status: { fontSize: 13, lineHeight: 18, color: PAPER.secondary, marginTop: 3 },
     avatar: {
         width: Platform.OS === 'android' ? 48 : 44, height: Platform.OS === 'android' ? 48 : 44, borderRadius: 22, marginLeft: 12, marginTop: 2,
-        alignItems: 'center', justifyContent: 'center', backgroundColor: PAPER.primarySoft,
+        alignItems: 'center', justifyContent: 'center', backgroundColor: PAPER.ink,
     },
-    avatarText: { fontSize: 13, fontWeight: '700', color: PAPER.primary },
+    avatarText: { fontSize: 13, fontWeight: '700', color: PAPER.surface },
 });

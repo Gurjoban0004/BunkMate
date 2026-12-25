@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { formatPct } from '../../utils/attendance';
-import { COLORS, SPACING, BORDER_RADIUS, FONT_SIZES, PAPER, SERIF_FONT } from '../../theme/theme';
+import { COLORS, SPACING, BORDER_RADIUS, FONT_SIZES, PAPER, UI_FONT } from '../../theme/theme';
 import { getDayRecommendation } from '../../utils/planner.js';
 import { shortSubjectName } from '../../utils/subjectName';
 
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
         gap: 3,
     },
     compactDetailsText: {
-        fontFamily: SERIF_FONT,
+        fontFamily: UI_FONT,
         fontSize: 11,
         lineHeight: 17,
     },

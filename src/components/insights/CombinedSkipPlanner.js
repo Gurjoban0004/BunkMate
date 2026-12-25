@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, Modal, KeyboardAvo
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { useApp } from '../../context/AppContext';
-import { PAPER, COLORS, SERIF_FONT, subjectTint } from '../../theme/theme';
+import { PAPER, COLORS, UI_FONT, subjectTint } from '../../theme/theme';
 import { getSavedSkipPlan } from '../../utils/planner/combinedSkipPlan';
 import { parseLocalDate, toPlannerDateKey } from '../../utils/planner/semesterWindow';
 import { formatTimeRange } from '../../utils/dateHelpers';
@@ -166,29 +166,29 @@ const getStyles = (touch) => StyleSheet.create({
     sheetHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: COLORS.border, alignSelf: 'center', marginTop: 8, marginBottom: 8 },
     sheetHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, gap: 8, paddingBottom: 8 },
     sheetContent: { paddingHorizontal: 20 },
-    setupIntro: { fontFamily: SERIF_FONT, fontSize: 15, lineHeight: 21, color: COLORS.textSecondary, marginBottom: 24 },
+    setupIntro: { fontFamily: UI_FONT, fontSize: 15, lineHeight: 21, color: COLORS.textSecondary, marginBottom: 24 },
     setupGroup: { backgroundColor: PAPER.surface, padding: 16, borderRadius: 16, marginBottom: 16 },
     budgetStepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginVertical: 12 },
     budgetValue: { alignItems: 'center', flex: 1 },
     stepButton: { minHeight: touch, minWidth: touch, borderRadius: 12, backgroundColor: PAPER.trackBg, alignItems: 'center', justifyContent: 'center' },
     header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, minHeight: touch + 8, gap: 8, width: '100%', maxWidth: 620, alignSelf: 'center' },
-    title: { fontFamily: SERIF_FONT, fontSize: 22, lineHeight: 28, color: COLORS.primaryDark, fontWeight: '700' },
-    heading: { fontFamily: SERIF_FONT, fontSize: 17, lineHeight: 22, color: COLORS.textPrimary, fontWeight: '700' },
-    body: { fontFamily: SERIF_FONT, fontSize: 15, lineHeight: 20, color: COLORS.textPrimary },
-    caption: { fontFamily: SERIF_FONT, fontSize: 12, lineHeight: 16, color: COLORS.textSecondary },
+    title: { fontFamily: UI_FONT, fontSize: 22, lineHeight: 28, color: COLORS.primaryDark, fontWeight: '700' },
+    heading: { fontFamily: UI_FONT, fontSize: 17, lineHeight: 22, color: COLORS.textPrimary, fontWeight: '700' },
+    body: { fontFamily: UI_FONT, fontSize: 15, lineHeight: 20, color: COLORS.textPrimary },
+    caption: { fontFamily: UI_FONT, fontSize: 12, lineHeight: 16, color: COLORS.textSecondary },
     content: { paddingHorizontal: 20, width: '100%', maxWidth: 620, alignSelf: 'center', paddingBottom: Platform.OS === 'web' ? 'calc(var(--ios-tabbar-reserved, 84px) + 8px)' : 96 },
     flex: { flex: 1 }, icon: { minWidth: touch, minHeight: touch, alignItems: 'center', justifyContent: 'center' }, disabled: { opacity: 0.35 },
     toolbar: { flexDirection: 'row', alignItems: 'center', gap: 2, justifyContent: 'space-between', paddingBottom: 8 },
     modes: { flexDirection: 'row', marginLeft: 'auto', backgroundColor: PAPER.trackBg, borderRadius: 12 }, mode: { minHeight: touch, minWidth: touch, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderRadius: 12 }, modeOn: { backgroundColor: PAPER.lavender },
-    grid: { flexDirection: 'row', flexWrap: 'wrap' }, weekday: { fontFamily: SERIF_FONT, color: COLORS.textSecondary, fontSize: 12, lineHeight: 20, width: '14.285714%', textAlign: 'center' },
+    grid: { flexDirection: 'row', flexWrap: 'wrap' }, weekday: { fontFamily: UI_FONT, color: COLORS.textSecondary, fontSize: 12, lineHeight: 20, width: '14.285714%', textAlign: 'center' },
     cell: { width: '14.285714%', paddingHorizontal: 1, paddingVertical: 2 }, day: { alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: 'transparent', backgroundColor: PAPER.surface }, attendDay: { backgroundColor: PAPER.sage }, skipDay: { backgroundColor: PAPER.apricot }, selectedDay: { backgroundColor: PAPER.lavender, borderColor: COLORS.primary },
-    cellClass: { fontFamily: SERIF_FONT, fontSize: 10, lineHeight: 13, color: PAPER.apricotInk, marginTop: 2, textAlign: 'center' },
-    date: { fontFamily: SERIF_FONT, fontSize: 16, lineHeight: 19, color: COLORS.textPrimary, fontWeight: '700' }, marks: { flexDirection: 'row', gap: 3, marginTop: 4, minHeight: 6, flexWrap: 'wrap', justifyContent: 'center' }, dot: { width: 5, height: 5, borderRadius: 3 }, diamond: { borderRadius: 0, transform: [{ rotate: '45deg' }] },
+    cellClass: { fontFamily: UI_FONT, fontSize: 10, lineHeight: 13, color: PAPER.apricotInk, marginTop: 2, textAlign: 'center' },
+    date: { fontFamily: UI_FONT, fontSize: 16, lineHeight: 19, color: COLORS.textPrimary, fontWeight: '700' }, marks: { flexDirection: 'row', gap: 3, marginTop: 4, minHeight: 6, flexWrap: 'wrap', justifyContent: 'center' }, dot: { width: 5, height: 5, borderRadius: 3 }, diamond: { borderRadius: 0, transform: [{ rotate: '45deg' }] },
     legend: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 }, legendMarks: { flexDirection: 'row', alignItems: 'center', gap: 5 },
     dayHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32, marginTop: 4 },
     classRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, gap: 12, minHeight: touch + 12, marginBottom: 8, borderRadius: 16, borderWidth: 1, borderColor: 'transparent' }, subjectDot: { width: 6, height: 6, borderRadius: 3 }, choice: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, minHeight: 36, borderRadius: 10 },
-    summary: { flexDirection: 'row', alignItems: 'center', minHeight: touch + 12, gap: 12, padding: 16, borderRadius: 16, marginTop: 8 }, empty: { fontFamily: SERIF_FONT, fontSize: 15, color: COLORS.textSecondary, paddingVertical: 12 }, preview: { fontFamily: SERIF_FONT, fontSize: 12, lineHeight: 16, color: COLORS.textSecondary, marginTop: 8, textAlign: 'center' },
-    smallButton: { minHeight: touch, justifyContent: 'center', paddingHorizontal: 8 }, link: { fontFamily: SERIF_FONT, fontSize: 13, color: PAPER.apricotInk }, warning: { fontFamily: SERIF_FONT, fontSize: 13, lineHeight: 18, color: COLORS.dangerText },
-    budgetChoices: { flexDirection: 'row', gap: 4, padding: 4, backgroundColor: PAPER.trackBg, borderRadius: 12, marginTop: 12 }, preset: { flex: 1, minHeight: touch, minWidth: touch, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }, input: { width: 88, minHeight: touch, textAlign: 'center', fontFamily: SERIF_FONT, fontSize: 28, lineHeight: 34, fontWeight: '700', color: COLORS.textPrimary },
-    primaryButton: { flexDirection: 'row', gap: 8, minHeight: touch + 8, padding: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: PAPER.sage, borderRadius: 16, marginTop: 20 }, primaryText: { fontFamily: SERIF_FONT, fontSize: 17, fontWeight: '700', color: PAPER.sageInk }, detailSubject: { padding: 16, borderRadius: 16, marginBottom: 12, gap: 4 }, recovery: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PAPER.line },
+    summary: { flexDirection: 'row', alignItems: 'center', minHeight: touch + 12, gap: 12, padding: 16, borderRadius: 16, marginTop: 8 }, empty: { fontFamily: UI_FONT, fontSize: 15, color: COLORS.textSecondary, paddingVertical: 12 }, preview: { fontFamily: UI_FONT, fontSize: 12, lineHeight: 16, color: COLORS.textSecondary, marginTop: 8, textAlign: 'center' },
+    smallButton: { minHeight: touch, justifyContent: 'center', paddingHorizontal: 8 }, link: { fontFamily: UI_FONT, fontSize: 13, color: PAPER.apricotInk }, warning: { fontFamily: UI_FONT, fontSize: 13, lineHeight: 18, color: COLORS.dangerText },
+    budgetChoices: { flexDirection: 'row', gap: 4, padding: 4, backgroundColor: PAPER.trackBg, borderRadius: 12, marginTop: 12 }, preset: { flex: 1, minHeight: touch, minWidth: touch, borderRadius: 8, alignItems: 'center', justifyContent: 'center' }, input: { width: 88, minHeight: touch, textAlign: 'center', fontFamily: UI_FONT, fontSize: 28, lineHeight: 34, fontWeight: '700', color: COLORS.textPrimary },
+    primaryButton: { flexDirection: 'row', gap: 8, minHeight: touch + 8, padding: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: PAPER.sage, borderRadius: 16, marginTop: 20 }, primaryText: { fontFamily: UI_FONT, fontSize: 17, fontWeight: '700', color: PAPER.sageInk }, detailSubject: { padding: 16, borderRadius: 16, marginBottom: 12, gap: 4 }, recovery: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PAPER.line },
 });

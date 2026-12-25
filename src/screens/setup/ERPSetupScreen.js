@@ -442,7 +442,7 @@ export default function ERPSetupScreen({ navigation }) {
                 <View style={styles.brandPill}><BrandMark size={56} /></View>
                 <Text style={styles.brandName}>Presence</Text>
                 <Text style={styles.sectionSub}>
-                    Use the same roll number and password you use for Chalkpad — our college's portal.
+                    Sign in with your Chalkpad account.
                 </Text>
             </View>
 
@@ -453,7 +453,7 @@ export default function ERPSetupScreen({ navigation }) {
                         style={styles.input}
                         value={username}
                         onChangeText={(t) => { setUsername(t); setError(null); }}
-                        placeholder="e.g. 2410990296"
+                        placeholder="Your college roll number"
                         placeholderTextColor={COLORS.textMuted}
                         autoCapitalize="none"
                         autoCorrect={false}
@@ -461,7 +461,6 @@ export default function ERPSetupScreen({ navigation }) {
                         editable={!loading}
                         accessibilityLabel="Roll number"
                     />
-                    <Text style={styles.inputHint}>Not our email — the number our college knows us by.</Text>
                 </View>
 
                 <View style={styles.inputGroup}>
@@ -529,9 +528,10 @@ export default function ERPSetupScreen({ navigation }) {
             </View>
 
             <View style={styles.securityBadge}>
-                <View style={styles.securityDot} />
                 <Text style={styles.securityText}>
-                    Your password is never stored.
+                    {Platform.OS === 'web'
+                        ? 'Presence keeps your encrypted password in memory while this page is open so you can reconnect.'
+                        : 'Presence saves your encrypted password on this device so you can reconnect.'}
                 </Text>
             </View>
         </View>
@@ -914,10 +914,8 @@ const getStyles = () => StyleSheet.create({
     inputGroup: {},
     inputLabel: {
         fontWeight: '700',
-        fontSize: 10,
-        color: COLORS.textMuted,
-        textTransform: 'uppercase',
-        letterSpacing: 0.8,
+        fontSize: 14,
+        color: COLORS.textSecondary,
         marginBottom: 6,
     },
     input: {
@@ -958,15 +956,9 @@ const getStyles = () => StyleSheet.create({
         marginTop: SPACING.md,
         gap: SPACING.xs,
     },
-    securityDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: COLORS.success,
-    },
     securityText: {
-        ...TYPOGRAPHY.bodySmall,
-        color: COLORS.textMuted,
+        ...TYPOGRAPHY.bodySmall, flexShrink: 1, textAlign: 'center',
+        fontSize: 13, lineHeight: 19, color: COLORS.textSecondary,
     },
 
     // Back link + resend

@@ -161,7 +161,7 @@ const SubjectsScreen = ({ navigation }) => {
                 <PaperScreenHeader title="Subjects">
                     <View style={styles.toggleContainer}>
                         {[
-                            { key: 'list', label: 'Subjects' },
+                            { key: 'list', label: 'List' },
                             { key: 'calendar', label: 'Heatmap' },
                         ].map(tab => (
                             <TouchableOpacity
@@ -286,46 +286,10 @@ const getStyles = () => StyleSheet.create({
     scrollContent: {
         paddingBottom: SPACING.xxl,
     },
-    toggleContainer: {
-        flexDirection: 'row',
-        backgroundColor: PAPER.surface,
-        borderRadius: BORDER_RADIUS.md,
-        padding: 4,
-        marginTop: SPACING.md,
-        borderWidth: 1,
-        borderColor: PAPER.line,
-    },
-    toggleTab: {
-        flex: 1, minHeight: 44, justifyContent: 'center',
-        paddingVertical: 10,
-        alignItems: 'center',
-        borderRadius: BORDER_RADIUS.sm,
-        borderWidth: 1,
-        borderColor: 'transparent',
-    },
-    toggleTabActive: {
-        backgroundColor: COLORS.cardBackground,
-        borderColor: COLORS.border,
-        ...Platform.select({
-            ios: {
-                shadowColor: COLORS.shadow,
-                shadowOffset: { width: 0, height: 1 },
-                shadowOpacity: 0.05,
-                shadowRadius: 1,
-            },
-            android: {
-                elevation: 1,
-            },
-            web: {
-                boxShadow: '0px 1px 2px rgba(15,23,42,0.05)',
-            }
-        }),
-    },
-    toggleTabText: {
-        fontWeight: '600',
-        fontSize: FONT_SIZES.sm,
-        color: COLORS.textMuted,
-    },
+    toggleContainer: { flexDirection: 'row', backgroundColor: COLORS.inputBackground, borderRadius: 15, padding: 4, marginTop: 14 },
+    toggleTab: { flex: 1, minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center', alignItems: 'center', borderRadius: 11 },
+    toggleTabActive: { backgroundColor: PAPER.surface },
+    toggleTabText: { fontWeight: '600', fontSize: 14, color: COLORS.textSecondary },
     toggleTabTextActive: {
         color: COLORS.textPrimary,
         fontWeight: '700',
@@ -356,9 +320,9 @@ const getStyles = () => StyleSheet.create({
     },
     sectionTitle: {
         fontWeight: '700',
-        fontSize: FONT_SIZES.xs,
-        letterSpacing: 0.5,
-        color: COLORS.textMuted,
+        fontSize: 13,
+        letterSpacing: 0.2,
+        color: COLORS.textSecondary,
     },
 });
 

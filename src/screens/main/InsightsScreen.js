@@ -96,18 +96,6 @@ export default function InsightsScreen({ route, navigation }) {
 
     return (
         <SafeAreaView style={styles.container} edges={{ top: 'off', bottom: 'off', left: 'additive', right: 'additive' }}>
-            {/* Tab bar — commented out to consolidate screens into a single view */}
-            {/*
-            <View style={styles.tabBar}>
-                <TouchableOpacity style={[styles.tab, activeTab === 'insights' && styles.tabActive]} onPress={() => setActiveTab('insights')}>
-                    <Text style={[styles.tabText, activeTab === 'insights' && styles.tabTextActive]}>Insights</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[styles.tab, activeTab === 'endgame' && styles.tabActive]} onPress={() => setActiveTab('endgame')}>
-                    <Text style={[styles.tabText, activeTab === 'endgame' && styles.tabTextActive]}>End Game</Text>
-                </TouchableOpacity>
-            </View>
-            */}
-
             <TabScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                 <PaperScreenHeader
                     title="Insights"
@@ -153,8 +141,8 @@ export default function InsightsScreen({ route, navigation }) {
                             accessibilityRole="button"
                             onPress={() => navigation.navigate('SkipPlan')}
                         >
-                            <Text style={styles.emptyTitle}>Try skips on the calendar</Text>
-                            <Text style={styles.plannerShortcutText}>Choose skips and see your plan change.</Text>
+                            <Text style={styles.emptyTitle}>Plan a week</Text>
+                            <Text style={styles.plannerShortcutText}>See how a missed class affects each subject.</Text>
                         </TouchableOpacity>
                         <WeeklyReportCard report={weeklyReport} subjects={state.subjects} />
 
@@ -508,31 +496,10 @@ const getStyles = () => StyleSheet.create({
     container: { flex: 1, backgroundColor: PAPER.background },
     scrollContent: { paddingBottom: SPACING.xxl },
 
-    // Tab bar — sits inside the paper header, so it takes paper's surface
-    // rather than the page background it used to float on.
-    tabBar: {
-        flexDirection: 'row',
-        marginTop: 14,
-        backgroundColor: PAPER.trackBg,
-        borderRadius: BORDER_RADIUS.lg,
-        padding: 4,
-        borderWidth: 1,
-        borderColor: PAPER.line,
-    },
-    tab: {
-        flex: 1,
-        minHeight: 48,
-        justifyContent: 'center',
-        paddingVertical: SPACING.sm,
-        alignItems: 'center',
-        borderRadius: BORDER_RADIUS.md,
-    },
-    tabActive: {
-        backgroundColor: PAPER.surface,
-        borderWidth: 1,
-        borderColor: PAPER.line,
-    },
-    tabText: { fontSize: FONT_SIZES.sm, fontWeight: '600', color: COLORS.textSecondary },
+    tabBar: { flexDirection: 'row', marginTop: 14, backgroundColor: COLORS.inputBackground, borderRadius: 15, padding: 4 },
+    tab: { flex: 1, minHeight: 48, justifyContent: 'center', paddingVertical: 6, alignItems: 'center', borderRadius: 11 },
+    tabActive: { backgroundColor: PAPER.surface },
+    tabText: { fontSize: 13, textAlign: 'center', fontWeight: '600', color: COLORS.textSecondary },
     tabTextActive: { color: COLORS.textPrimary, fontWeight: '700' },
 
 
@@ -600,12 +567,12 @@ const getStyles = () => StyleSheet.create({
     thresholdLine: { position: 'absolute', top: -1, width: 1.5, height: 10, backgroundColor: COLORS.textMuted, opacity: 0.5 },
     subjectMeta: { ...TYPOGRAPHY.captionMedium, color: COLORS.textMuted, marginTop: 4 },
 
-    plannerShortcut: { marginHorizontal: SPACING.screenPadding, marginVertical: SPACING.md, padding: SPACING.md, backgroundColor: PAPER.lavender, borderRadius: BORDER_RADIUS.lg },
+    plannerShortcut: { marginHorizontal: SPACING.screenPadding, marginBottom: SPACING.md, padding: SPACING.md, backgroundColor: PAPER.surface, borderWidth: 1, borderColor: PAPER.line, borderRadius: 16 },
     plannerShortcutText: { ...TYPOGRAPHY.bodyMedium, color: PAPER.lavenderInk, lineHeight: 21 },
 
     // Empty
     emptyCard: { margin: SPACING.screenPadding, padding: SPACING.xl, backgroundColor: COLORS.cardBackground, borderRadius: BORDER_RADIUS.lg, alignItems: 'center', ...SHADOWS.small },
-    emptyTitle: { ...TYPOGRAPHY.headingSmall, color: COLORS.textPrimary, marginBottom: SPACING.sm },
+    emptyTitle: { ...TYPOGRAPHY.headingMedium, color: COLORS.textPrimary, marginBottom: SPACING.sm },
     emptyText: { ...TYPOGRAPHY.bodyMedium, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 22 },
 
     // ── End Game styles ──────────────────────────────────────────────

@@ -1,10 +1,8 @@
 export const WEB_SHELL_STYLES = `
-        /* Global font. The blanket star selector + !important is deliberate:
-           RN Web emits its own font-family class on every Text, TextInput and
-           nav label, and this is the one rule that outranks all of them.
-           Icons are SVG, so nothing here breaks glyphs. */
-        * {
-            font-family: 'Times New Roman', Times, serif !important;
+        /* Keep native controls in the system face. Let the display styles opt into serif. */
+        body, button, input, textarea, select { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        @media (prefers-reduced-motion: reduce) {
+            #root *, #root *::after, #root *::before { transition-duration: 0s !important; animation-duration: 0s !important; }
         }
         html, body {
             height: 100%;

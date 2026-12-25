@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import PaperScreenHeader from '../common/PaperScreenHeader';
 import TabScrollView from '../common/TabScrollView';
 import { PAPER } from '../../theme/theme';
-import { Button, Comparison, Line, Note, Panel, Sharing, Title } from './CircleViews';
+import { Button, Comparison, Segments, PrivacyButton, Note, Panel, Sharing, Title } from './CircleViews';
 
 const events = [
     { id: 'adi', code: 'ADI', date: '2026-12-24', start: '09:00', end: '10:50', units: 2 },
@@ -37,11 +37,12 @@ export default function CirclePreview() {
     const data = { count, color: count === 3 ? 'lilac' : 'mint', events, event, rows,
         next: event === 'adi' ? 'cn' : null,
         ranges: [{ dates: [events[0].date], classes: events.length, verdict: 'attend' }] };
-    return <TabScrollView style={{ flex: 1, backgroundColor: PAPER.background }} contentContainerStyle={{ paddingBottom: 36 }}>
-        <PaperScreenHeader title="Circles" subtitle="Admin preview · Sample attendance"
-            right={<Button onPress={() => edit(draft ? null : sharing[count])}>{draft ? 'Cancel' : 'Privacy'}</Button>} />
-        <View style={{ width: '100%', maxWidth: 680, alignSelf: 'center', padding: 18, gap: 14 }}>
+    return <TabScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: PAPER.background }} contentContainerStyle={{ paddingBottom: 36 }}>
+        <PaperScreenHeader title="Circles" subtitle="Preview with sample data"
+            right={draft ? <Button plain onPress={() => edit(null)}>Cancel</Button> : <PrivacyButton onPress={() => edit(sharing[count])} />} />
+        <View style={{ width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 18, gap: 14 }}>
             {draft ? <Panel>
+                <Note>{count === 3 ? 'Campus trio' : 'Lab duo'} · Preview only</Note>
                 <Sharing value={draft} set={edit} goals={events} />
                 <Button active onPress={() => { save({ ...sharing, [count]: draft }); edit(null); }}>Save preview</Button>
                 <Button danger={!paused} onPress={() => { pause(!paused); edit(null); }}>
@@ -52,12 +53,10 @@ export default function CirclePreview() {
                 <Note>Both sample circles are paused. No real attendance is shared in this preview.</Note>
                 <Button active onPress={() => pause(false)}>Resume sharing</Button>
             </Panel> : <>
-                <Line>{[3, 2].map(n => <Button key={n} active={count === n} onPress={() => setCount(n)}>
-                    {n === 3 ? 'Campus trio' : 'Lab duo'}
-                </Button>)}</Line>
+                <Segments options={[[3,'Campus trio'],[2,'Lab duo']]} value={count} onChange={setCount} />
                 {hidden && <Note>You’ve hidden this subject from your friends.</Note>}
                 <Comparison data={data} choose={choose} vote={v => setVotes({ ...votes, [key]: v })} />
-                <Note>This preview uses fictional data. Votes and privacy choices reset when you leave.</Note>
+                <Note>Preview choices reset when you leave.</Note>
             </>}
         </View>
     </TabScrollView>;

@@ -1,32 +1,10 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import PaperWash, { usePaperTopPadding } from './PaperWash';
-import { PAPER, SERIF_FONT } from '../../theme/theme';
+import { usePaperTopPadding } from './PaperWash';
+import { PAPER, UI_FONT } from '../../theme/theme';
 
-/**
- * Every screen that is not Today, on the same sheet of paper.
- *
- * Two shapes, and `onBack` picks between them:
- *
- *   TAB ROOT (no back) — the editorial block. Subjects / Insights are the top
- *   of their world and get a full-size title with room to breathe.
- *
- *   PUSHED SCREEN (back) — a compact bar: the arrow sits BESIDE the title, not
- *   above it, and the title drops to 22px. Stacked, a subject name was a ~130px
- *   slab of paper that dominated the screen it was only labelling.
- *
- * It is meant to be rendered INSIDE the ScrollView, as its first child, so it
- * scrolls away with the page. Pinned above the scroll it stayed put while the
- * content slid under it, which read as two pages sharing one window.
- *
- * `bleed` cancels the scroll container's own padding so the sheet still reaches
- * both edges — cheaper than restructuring every screen's padding onto an inner
- * wrapper, and it keeps the header a drop-in for callers.
- *
- * `ring={false}`: the wash's ring is drawn for a 250px sheet and would cut
- * straight through a header this shallow.
- */
+// Root screens use a large title. A pushed screen keeps the back action alongside its title.
 export default function PaperScreenHeader({ title, subtitle, onBack, right, children, bleed }) {
     const styles = getStyles();
     const compact = !!onBack;
@@ -44,10 +22,7 @@ export default function PaperScreenHeader({ title, subtitle, onBack, right, chil
         : null;
 
     return (
-        <PaperWash
-            ring={false}
-            style={[styles.header, compact && styles.headerCompact, bleedStyle, { paddingTop: topPad }]}
-        >
+        <View style={[styles.header, compact && styles.headerCompact, bleedStyle, { paddingTop: topPad }]}>
             <View style={styles.row}>
                 {compact && (
                     <TouchableOpacity
@@ -76,23 +51,20 @@ export default function PaperScreenHeader({ title, subtitle, onBack, right, chil
             </View>
 
             {children}
-        </PaperWash>
+        </View>
     );
 }
 
-const SERIF = {
-    fontFamily: SERIF_FONT,
+const BASE = {
+    fontFamily: UI_FONT,
     ...Platform.select({ android: { includeFontPadding: false }, default: {} }),
 };
 
 const getStyles = () => StyleSheet.create({
-    // The hairline is not decoration: it is what makes the page passing beneath
-    // read as "under a header" rather than "behind the title".
     header: {
         paddingHorizontal: 20,
         paddingBottom: 16,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: PAPER.line,
+        backgroundColor: PAPER.background,
     },
     headerCompact: { paddingBottom: 12 },
     back: {
@@ -105,11 +77,11 @@ const getStyles = () => StyleSheet.create({
     textCol: { flex: 1, minWidth: 0 },
     // lineHeight clears fontSize — see PaperHeader for why that is not optional.
     title: {
-        ...SERIF, fontSize: 32, fontWeight: '700', color: PAPER.paperInk,
-        letterSpacing: -0.8, lineHeight: 38,
+        ...BASE, fontSize: 32, fontWeight: '700', color: PAPER.ink,
+        letterSpacing: -1.1, lineHeight: 38,
     },
     titleCompact: { fontSize: 22, lineHeight: 27, letterSpacing: -0.5 },
     titleSm: { fontSize: 24, lineHeight: 29, letterSpacing: -0.6 },
     titleXs: { fontSize: 18, lineHeight: 23, letterSpacing: -0.3 },
-    subtitle: { ...SERIF, fontSize: 14, lineHeight: 19, color: PAPER.paperSubInk, marginTop: 4 },
+    subtitle: { ...BASE, fontSize: 14, lineHeight: 19, color: PAPER.secondary, marginTop: 4 },
 });

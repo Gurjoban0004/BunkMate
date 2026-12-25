@@ -349,7 +349,7 @@ export default function ERPConnectScreen({ navigation }) {
                         style={styles.input}
                         value={username}
                         onChangeText={(t) => { setUsername(t); setError(''); }}
-                        placeholder="e.g. 2410990296"
+                        placeholder="Your college roll number"
                         placeholderTextColor={COLORS.textMuted}
                         autoCapitalize="none"
                         autoCorrect={false}
@@ -382,9 +382,10 @@ export default function ERPConnectScreen({ navigation }) {
             </View>
 
             <View style={styles.securityNote}>
-                <View style={styles.securityDot} />
                 <Text style={styles.securityText}>
-                    Your password goes straight to our college. Presence never stores it.
+                    {Platform.OS === 'web'
+                        ? 'Presence keeps your encrypted password in memory while this page is open so you can reconnect.'
+                        : 'Presence saves your encrypted password on this device so you can reconnect.'}
                 </Text>
             </View>
         </View>
@@ -903,17 +904,10 @@ const getStyles = () => StyleSheet.create({
         paddingHorizontal: SPACING.sm,
         gap: SPACING.sm,
     },
-    securityDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: COLORS.success,
-        marginTop: 5,
-    },
     securityText: {
         fontWeight: '400',
-        fontSize: FONT_SIZES.xs,
-        color: COLORS.textMuted,
+        fontSize: 13,
+        color: COLORS.textSecondary,
         flex: 1,
         lineHeight: 18,
     },

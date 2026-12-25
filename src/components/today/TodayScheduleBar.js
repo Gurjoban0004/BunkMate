@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { PAPER, SERIF_FONT, subjectTint } from '../../theme/theme';
+import { PAPER, UI_FONT, subjectTint } from '../../theme/theme';
 import { parseTimeToMinutes } from '../../utils/dateHelpers';
 import { shortSubjectName } from '../../utils/subjectName';
 
@@ -128,7 +128,7 @@ const TodayScheduleBar = ({ todayClasses, attendanceRecords, todayKey, currentTi
     );
 };
 
-const SERIF = { fontFamily: SERIF_FONT };
+const BODY = { fontFamily: UI_FONT };
 
 const getStyles = () => StyleSheet.create({
     container: {
@@ -145,8 +145,8 @@ const getStyles = () => StyleSheet.create({
         marginBottom: 12,
         gap: 8,
     },
-    label: { ...SERIF, fontSize: 14, fontWeight: '700', color: PAPER.ink },
-    timeInfo: { ...SERIF, fontSize: 10, color: PAPER.secondary, flexShrink: 1 },
+    label: { ...BODY, fontSize: 14, fontWeight: '700', color: PAPER.ink },
+    timeInfo: { ...BODY, fontSize: 12, color: PAPER.secondary, flexShrink: 1 },
     track: {
         flexDirection: 'row',
         height: 36,
@@ -163,10 +163,10 @@ const getStyles = () => StyleSheet.create({
         borderTopWidth: 3,
     },
     blockLabel: {
-        ...SERIF,
-        fontSize: 9,
+        ...BODY,
+        fontSize: 11,
         fontWeight: '700',
-        letterSpacing: 0.5,
+        letterSpacing: 0.1,
         textTransform: 'uppercase',
         color: PAPER.secondary,
         paddingHorizontal: 4,

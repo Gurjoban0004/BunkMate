@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
-import { PAPER, SERIF_FONT } from '../../theme/theme';
+import { PAPER, UI_FONT } from '../../theme/theme';
 
 /**
  * Section header for the day's classes, with the one occasional action that
@@ -27,39 +27,39 @@ const SectionHeader = ({ title, classCount, onHolidayPress }) => {
                     accessibilityLabel="Mark today as a holiday"
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                    <Text style={styles.actionText}>Holiday?</Text>
+                    <Text style={styles.actionText}>Mark holiday</Text>
                 </TouchableOpacity>
             )}
         </View>
     );
 };
 
-const SERIF = { fontFamily: SERIF_FONT };
+const BODY = { fontFamily: UI_FONT };
 
 const getStyles = () => StyleSheet.create({
     container: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginTop: 24,
+        marginTop: 12,
         marginBottom: 10,
         paddingBottom: 9,
         borderBottomWidth: 1,
         borderBottomColor: PAPER.line,
     },
     left: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-    title: { ...SERIF, fontSize: 14, fontWeight: '700', letterSpacing: -0.14, color: PAPER.ink },
+    title: { ...BODY, fontSize: 18, fontWeight: '700', letterSpacing: -0.14, color: PAPER.ink },
     badge: {
         minWidth: 18, paddingHorizontal: 6, paddingVertical: 2,
         borderRadius: 99, borderWidth: 1, borderColor: PAPER.countBorder,
         backgroundColor: PAPER.primarySoft, alignItems: 'center', justifyContent: 'center',
     },
-    badgeText: { fontSize: 9, fontWeight: '700', color: PAPER.primary },
+    badgeText: { fontSize: 12, fontWeight: '700', color: PAPER.ink },
     action: {
         minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center', paddingHorizontal: 12,
         borderRadius: 9, borderWidth: 1, borderColor: PAPER.line, backgroundColor: PAPER.surface,
     },
-    actionText: { ...SERIF, fontSize: 11, fontWeight: '700', color: PAPER.secondary },
+    actionText: { ...BODY, fontSize: 14, fontWeight: '700', color: PAPER.secondary },
 });
 
 export default SectionHeader;

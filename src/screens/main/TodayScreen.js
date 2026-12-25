@@ -2,7 +2,7 @@ import TabScrollView from '../../components/common/TabScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useCallback, useState, useMemo, useEffect } from 'react';
 import { View, Text, StyleSheet, RefreshControl, TouchableOpacity, Platform } from 'react-native';
-import { COLORS, SPACING, PAPER, SERIF_FONT } from '../../theme/theme';
+import { COLORS, SPACING, PAPER, UI_FONT } from '../../theme/theme';
 import { useApp } from '../../context/AppContext';
 import { getGreeting } from '../../utils/greeting';
 import { getTodayClasses, getCurrentClassIndex } from '../../utils/attendance';
@@ -184,11 +184,11 @@ const TodayScreen = ({ navigation }) => {
                 <View style={styles.content}>
                     {circlesEnabled && <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('Circles')}
                         style={{ padding: 16, borderRadius: 16, backgroundColor: PAPER.sage, marginBottom: 12 }}>
-                        <Text style={{ fontFamily: SERIF_FONT, fontSize: 17, color: PAPER.sageInk }}>Circles  ·  Compare a class with friends  ›</Text>
+                        <Text style={{ fontFamily: UI_FONT, fontSize: 17, color: PAPER.sageInk }}>Circles  ·  Compare a class with friends  ›</Text>
                     </TouchableOpacity>}
-                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open combined weekly skip plan" onPress={() => navigation.navigate('SkipPlan')} style={{ padding: 16, minHeight: 48, backgroundColor: PAPER.lavender, borderRadius: 16, marginBottom: 16 }}>
-                        <Text style={{ fontFamily: SERIF_FONT, fontSize: 17, fontWeight: '700', color: PAPER.apricotInk }}>{savedPlan ? 'Your plan today' : 'Plan your week'}</Text>
-                        {plannedToday.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>{plannedToday.map((cls) => <View key={cls.id} style={{ paddingVertical: 8, paddingRight: 16 }}><Text style={{ fontFamily: SERIF_FONT, fontSize: 13, color: cls.unsafe ? COLORS.dangerText : PAPER.lavenderInk }}>{shortSubjectName(cls.subjectName, 10)} · {cls.unsafe ? 'Review skip' : cls.action === 'skip' ? 'Skip' : 'Attend'}</Text><Text style={{ fontFamily: SERIF_FONT, fontSize: 12, color: COLORS.textSecondary }}>{cls.startTime}–{cls.endTime}</Text></View>)}</View> : <Text style={{ fontFamily: SERIF_FONT, fontSize: 13, lineHeight: 18, color: COLORS.textSecondary, marginTop: 4 }}>{savedPlan?.warnings.length ? 'Sync to check your plan' : savedPlan ? 'View your upcoming classes on the calendar' : 'Choose your skips on a live calendar'}</Text>}
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open combined weekly skip plan" onPress={() => navigation.navigate('SkipPlan')} style={{ padding: 16, minHeight: 48, backgroundColor: PAPER.surface, borderColor: PAPER.line, borderWidth: 1, borderRadius: 16, marginBottom: 8 }}>
+                        <Text style={{ fontFamily: UI_FONT, fontSize: 17, fontWeight: '600', color: PAPER.ink }}>{savedPlan ? 'Your plan today' : 'Plan your week'}</Text>
+                        {plannedToday.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>{plannedToday.map((cls) => <View key={cls.id} style={{ paddingVertical: 8, paddingRight: 16 }}><Text style={{ fontFamily: UI_FONT, fontSize: 13, color: cls.unsafe ? COLORS.dangerText : PAPER.lavenderInk }}>{shortSubjectName(cls.subjectName, 10)} · {cls.unsafe ? 'Review skip' : cls.action === 'skip' ? 'Skip' : 'Attend'}</Text><Text style={{ fontFamily: UI_FONT, fontSize: 12, color: COLORS.textSecondary }}>{cls.startTime}–{cls.endTime}</Text></View>)}</View> : <Text style={{ fontFamily: UI_FONT, fontSize: 13, lineHeight: 18, color: COLORS.textSecondary, marginTop: 4 }}>{savedPlan?.warnings.length ? 'Sync to check your plan' : savedPlan ? 'View your upcoming classes on the calendar' : 'Check how a missed class affects your attendance.'}</Text>}
                     </TouchableOpacity>
                     {isHoliday ? (
                         <HolidayCard onUndo={() => dispatch({ type: 'REMOVE_HOLIDAY', payload: todayKey })} />

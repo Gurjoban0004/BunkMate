@@ -58,13 +58,28 @@ test('admin sample controls stay local and pause both groups', () => {
     press('Lab duo');
     expect(ui.queryByText('Simran')).toBeNull();
     press(/Next option/);
-    expect(ui.getByText('Everyone meets their goal')).toBeTruthy();
+    expect(ui.getByText('Everyone can skip')).toBeTruthy();
     press('Attending');
-    expect(ui.getByText(/81% · Attending/)).toBeTruthy();
+    expect(ui.getByText('81%')).toBeTruthy();
+    expect(ui.getByRole('button',{name:'Attending'}).props.accessibilityState.selected).toBe(true);
     press('Privacy');
     press('Pause all sharing');
     expect(ui.queryByText('Arsh')).toBeNull();
     press('Resume sharing');
     expect(ui.getByText('Arsh')).toBeTruthy();
+    expect(circleRequest).not.toHaveBeenCalled();
+});
+
+test('preview preserves hidden numbers and keeps votes scoped to a class', () => {
+    const ui = render(<SafeAreaInsetsContext.Provider value={{top:0,bottom:0,left:0,right:0}}>
+        <CirclesScreen preview />
+    </SafeAreaInsetsContext.Provider>);
+    fireEvent.press(ui.getByText('Attending'));
+    fireEvent.press(ui.getByText(/Next option/));
+    expect(ui.getAllByText('—')).toHaveLength(2);
+    expect(ui.queryByText('79.4%')).toBeNull();
+    expect(ui.getByRole('button',{name:'Attending'}).props.accessibilityState.selected).toBe(false);
+    fireEvent.press(ui.getByText(/ADI ·/));
+    expect(ui.getByRole('button',{name:'Attending'}).props.accessibilityState.selected).toBe(true);
     expect(circleRequest).not.toHaveBeenCalled();
 });

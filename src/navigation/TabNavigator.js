@@ -85,6 +85,10 @@ function InsightsStackScreen() {
     );
 }
 
+function AdminCirclePreview() {
+    return <CirclesScreen preview />;
+}
+
 function LazyAdmin(props) {
     if (!AdminScreen) return null;   // native: the panel is not in this build
     return (
@@ -133,7 +137,7 @@ export default function TabNavigator() {
             tabBar={Platform.OS === 'ios' ? (props) => <PresenceTabBar {...props} /> : undefined}
             screenOptions={({ route }) => ({
                 tabBarButton: (props) => <AnimatedTabButton {...props} />,
-                tabBarIcon: ({ focused }) => <TabIcon label={route.name} focused={focused} />,
+                tabBarIcon: ({ focused }) => <TabIcon label={route.name} focused={focused} color={focused ? COLORS.textPrimary : COLORS.textSecondary} />,
                 tabBarStyle: {
                     backgroundColor: COLORS.cardBackground,
                     borderTopColor: COLORS.border,
@@ -143,7 +147,8 @@ export default function TabNavigator() {
                     height: Platform.OS === 'android' ? 57 + Math.max(8, insets.bottom) : 60,
                     elevation: 0,
                 },
-                tabBarActiveTintColor: COLORS.primary,
+                tabBarHideOnKeyboard: true,
+                tabBarActiveTintColor: COLORS.textPrimary,
                 tabBarInactiveTintColor: COLORS.textSecondary,
                 tabBarLabelStyle: { fontWeight: '600', fontSize: 12, marginTop: 2 },
                 headerShown: false,
@@ -151,7 +156,7 @@ export default function TabNavigator() {
         >
             <Tab.Screen name="Today" component={TodayStackScreen} />
             <Tab.Screen name="Subjects" component={SubjectsStackScreen} />
-            {circlesEnabled && <Tab.Screen name="Circles" component={CirclesScreen} />}
+            {(circlesEnabled || isAdmin) && <Tab.Screen name="Circles" component={circlesEnabled ? CirclesScreen : AdminCirclePreview} />}
             <Tab.Screen name="Insights" component={InsightsStackScreen} />
             {ADMIN_AVAILABLE && isAdmin && <Tab.Screen name="Admin" component={AdminStackScreen} />}
         </Tab.Navigator>
