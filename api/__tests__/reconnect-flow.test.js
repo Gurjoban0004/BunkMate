@@ -32,6 +32,10 @@ const liveSession = () => ({ rollNumber: '2410990001', userId: '24635', sessionI
 
 beforeEach(() => {
     jest.resetModules();
+    jest.doMock('../_firebase-admin', () => ({ isAdminRoll: () => false }));
+    jest.doMock('../_activity', () => ({
+        clientMeta: () => ({}), touchActive: async () => {}, recordEndpointEvent: async () => {},
+    }));
     jest.doMock('../_revocation', () => ({ blockIfRevoked: async () => false, getRevocation: async () => null }));
     jest.doMock('../_rate-limit', () => ({ tooManyAttempts: async () => false }));
 });

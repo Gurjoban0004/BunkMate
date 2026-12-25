@@ -106,7 +106,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (await tooManyAttempts(res, 'push-subscribe-user', userId, USER_POLICY)) return;
-    if (await blockIfRevoked(res, userId)) return;
+    if (await blockIfRevoked(res, userId, issuedAt ?? 0)) return;
     try {
         const ref = adminDb.doc(`users/${userId}/push/${endpointHash(clean.endpoint)}`);
         if (enabled === false) {

@@ -2,8 +2,8 @@
  * Vercel Cron: personalised, timetable-aware Web Push.
  *
  * Three once-daily jobs call this endpoint with morning, midday or afternoon.
- * Delivery still fails closed behind CRON_SECRET, PUSH_ALLOWED_USER_IDS and
- * PUSH_MAX_TARGETS. A missing class, holiday or inferred timetable sends
+ * The cron secret gates both groups. Explicit opt-ins and legacy pilot
+ * devices have independent limits. A missing class, holiday or inferred timetable sends
  * nothing; uncertain attendance sends neutral guidance rather than a guess.
  */
 
@@ -94,61 +94,69 @@ module.exports = async function handler(req, res) {
         // opt-outs delete their document. Bound reads at our deployment scale.
         const snap = await adminDb.collectionGroup('push').limit(MAX_SUBSCRIPTIONS).get();
 
-        const targets = [];
+        const enrolled = [], pilots = [];
         snap.forEach((docSnap) => {
             const data = docSnap.data();
             if (!data.enabled || !cleanSubscription(data.subscription)) return;
             const match = /^users\/([\w-]{1,64})\/push\/[^/]+$/.exec(docSnap.ref.path);
             if (!match) return;
             const userId = match[1];
-            const enrolled = publicLimit > 0 && data.consentVersion === 2;
-            if (!enrolled && !allowed.has('*') && !allowed.has(userId)) return;
-            targets.push({ data, docSnap, userId, enrolled });
+            const target = { data, docSnap, userId };
+            if (data.consentVersion === 2) {
+                if (publicLimit) enrolled.push(target);
+            } else if (allowed.has('*') || allowed.has(userId)) {
+                pilots.push(target);
+            }
         });
-        const pilots = targets.filter(t => !t.enrolled).length;
-        if (targets.length - pilots > publicLimit) return res.status(409).json({ error:'Opt-in limit exceeded' });
-        if (pilots > maxTargets()) {
+        if (enrolled.length > publicLimit) return res.status(409).json({ error:'Opt-in limit exceeded' });
+        // An over-cap pilot must never prevent a separately consented class reminder.
+        const pilotBlocked = pilots.length > maxTargets();
+        if (pilotBlocked && !enrolled.length) {
             return res.status(409).json({
                 error: 'Push target limit exceeded',
-                matched: targets.length,
+                matched: pilots.length,
                 limit: maxTargets(),
             });
         }
+        const targets = pilotBlocked ? enrolled : enrolled.concat(pilots);
 
         for (let i = 0; i < targets.length; i += 16) {
-        await Promise.all(targets.slice(i, i + 16).map(async (target) => {
-            try {
-                const revoked = await adminDb.doc('admin/revokedUsers/items/' + target.userId).get();
-                if (revoked.exists) { skipped++; return; }
-                const { profile, updatedAt } = await profileFor(target, now);
-                const notification = buildPersonalizedNotification(profile, slot, now, updatedAt);
-                if (!notification || target.data.lastSentKey === notification.key) {
-                    skipped++;
-                    return;
-                }
-                if (dryRun) return;
+            await Promise.all(targets.slice(i, i + 16).map(async (target) => {
+                try {
+                    const revoked = await adminDb.doc('admin/revokedUsers/items/' + target.userId).get();
+                    if (revoked.exists) { skipped++; return; }
+                    const { profile, updatedAt } = await profileFor(target, now);
+                    const notification = buildPersonalizedNotification(profile, slot, now, updatedAt);
+                    if (!notification || target.data.lastSentKey === notification.key) {
+                        skipped++;
+                        return;
+                    }
+                    if (dryRun) return;
 
-                const { key, ...payload } = notification;
-                const claimed = await adminDb.runTransaction(async tx => {
-                    const current = (await tx.get(target.docSnap.ref)).data();
-                    if (!current?.enabled || current.lastSentKey === key || current.leaseUntil > Date.now() ||
-                        current.profileUpdatedAt?.toMillis?.() !== target.data.profileUpdatedAt?.toMillis?.()) return false;
-                    tx.update(target.docSnap.ref, {leaseUntil:Date.now()+120000});
-                    return true;
-                });
-                if (!claimed) { skipped++; return; }
-                await webpush.sendNotification(target.data.subscription, JSON.stringify(payload), { TTL: 30 * 60, timeout: 6000 });
-                sent++;
-                await target.docSnap.ref.update({ lastSentKey:key, lastSentAt:FieldValue.serverTimestamp(), leaseUntil:0 });
-            } catch (err) {
-                if (!dryRun && (err.statusCode === 404 || err.statusCode === 410)) {
-                    pruned++;
-                    await target.docSnap.ref.delete().catch(() => {});
-                } else {
-                    failed++;
+                    const { key, ...payload } = notification;
+                    const claimed = await adminDb.runTransaction(async tx => {
+                        const latest = await tx.get(target.docSnap.ref);
+                        // Respect an opt-out, key change or new profile since the initial scan.
+                        if (target.docSnap.updateTime && !target.docSnap.updateTime.isEqual(latest.updateTime)) return false;
+                        const current = latest.data();
+                        if (!current?.enabled || current.lastSentKey === key || current.leaseUntil > Date.now() ||
+                            current.profileUpdatedAt?.toMillis?.() !== target.data.profileUpdatedAt?.toMillis?.()) return false;
+                        tx.update(target.docSnap.ref, {leaseUntil:Date.now()+120000});
+                        return true;
+                    });
+                    if (!claimed) { skipped++; return; }
+                    await webpush.sendNotification(target.data.subscription, JSON.stringify(payload), { TTL: 30 * 60, timeout: 6000 });
+                    sent++;
+                    await target.docSnap.ref.update({ lastSentKey:key, lastSentAt:FieldValue.serverTimestamp(), leaseUntil:0 });
+                } catch (err) {
+                    if (!dryRun && (err.statusCode === 404 || err.statusCode === 410)) {
+                        pruned++;
+                        await target.docSnap.ref.delete().catch(() => {});
+                    } else {
+                        failed++;
+                    }
                 }
-            }
-        }));
+            }));
         }
 
         const warmup = await rollupPromise;
@@ -158,6 +166,7 @@ module.exports = async function handler(req, res) {
             date: localDay(now).dateKey,
             dryRun,
             matched: targets.length,
+            ...(pilotBlocked ? { blockedPilotDevices: pilots.length } : {}),
             sent,
             skipped,
             pruned,

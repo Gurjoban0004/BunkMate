@@ -43,7 +43,7 @@ describe('silent session refresh (trusted device, no OTP)', () => {
         global.fetch = jest.fn(async () => jsonResponse({
             status: '1',
             token: 'sec-token-192hex',
-            data: [{ userId: '24635', sessionId: '19', roleId: '4', apiKey: 'K20260717090000', studentId: '9508', name: 'Student' }],
+            data: [{ userId: '10001', sessionId: '19', roleId: '4', apiKey: 'sample-key', studentId: '10002', name: 'Student' }],
         }));
 
         const { reloginERP } = require('../_session-utils');
@@ -51,22 +51,22 @@ describe('silent session refresh (trusted device, no OTP)', () => {
 
         expect(result.needsOtp).toBeUndefined();
         expect(result.session).toEqual(expect.objectContaining({
-            userId: '24635',
+            userId: '10001',
             sessionId: '19',
-            apiKey: 'K20260717090000',
+            apiKey: 'sample-key',
             securityToken: 'sec-token-192hex',
         }));
     });
 
-    // The real status-4 body carries sessionId and apiKey (see the capture in
+    // The real status-4 body carries sessionId and apiKey (see the example in
     // login-otp-required.test.js). The stripped-down fixture this test used to
     // carry is what let the trusted-device fast path fire on every login.
     test('reloginERP falls back to OTP flow when ERP demands MFA (status 4)', async () => {
         global.fetch = jest.fn(async () => jsonResponse({
             status: '4',
-            authUserId: '24635',
+            authUserId: '10001',
             mobileString: 'XXXXXX1234',
-            data: [{ userId: '24635', roleId: '4', sessionId: '20', apiKey: 'A001vt20260720070653' }],
+            data: [{ userId: '10001', roleId: '4', sessionId: '20', apiKey: 'example-api-key' }],
         }));
 
         const { reloginERP } = require('../_session-utils');
@@ -75,7 +75,7 @@ describe('silent session refresh (trusted device, no OTP)', () => {
         // otpHint is the college's masked destination, carried through so the OTP
         // screen can say where to look instead of guessing "your registered number".
         expect(result).toEqual({
-            needsOtp: true, authUserId: '24635',
+            needsOtp: true, authUserId: '10001',
             deviceId: expect.stringMatching(/^[0-9A-F-]{36}$/),
             otpHint: 'XXXXXX1234',
         });

@@ -8,30 +8,33 @@
 // skipped, a session with no securityToken was minted, the first data call came
 // back "session expired", and the student was told their password was wrong.
 //
-// LOGIN_STATUS_4 below is the verbatim body of the real login captured in
-// proxyman/cuiet.codebrigade.in_07-20-2026-19-56-14.har (names/ids as captured).
+// Synthetic fixtures preserve the response shape without storing credentials.
+// This suite tests the OTP contract. Keep counters and analytics offline.
+jest.mock('../_firebase-admin', () => ({ isAdminRoll: () => false }));
+jest.mock('../_rate-limit', () => ({ tooManyAttempts: jest.fn(async () => false) }));
+jest.mock('../_activity', () => ({ clientMeta: () => ({}), recordLogin: jest.fn(async () => {}) }));
 
 process.env.ENCRYPTION_SECRET = process.env.ENCRYPTION_SECRET || '0123456789abcdef0123456789abcdef';
 process.env.ERP_BASE_URL = process.env.ERP_BASE_URL || 'https://cuiet.codebrigade.in';
 
 const LOGIN_STATUS_4 = {
     status: '4',
-    mobileString: 'email address gur****@chitkara.edu.in',
+    mobileString: 'email address st****@example.org',
     data: [{
-        userId: '24635', name: 'GURJOBAN SINGH', studentId: '9508',
+        userId: '10001', name: 'Test Student', studentId: '10002',
         roleName: 'Student', roleId: '4', sessionId: '20', instituteId: 1,
         androidDeviceId: '', iosDeviceId: '', loginBit: '1',
-        apiKey: 'A001vt20260720070653', profileName: 'GURJOBAN SINGH',
+        apiKey: 'example-api-key', profileName: 'Test Student',
     }],
 };
 
-// The OTP-verify answer, same capture: `data.token` is the securityToken.
+// The OTP-verify answer, synthetic values: `data.token` is the securityToken.
 const VERIFY_STATUS_1 = {
     status: '1',
     data: {
-        userId: '24635', name: 'GURJOBAN SINGH', studentId: '9508',
-        roleId: '4', sessionId: '20', apiKey: 'Sasat92026072007155',
-        token: '6ced176a52410f35834cfd46cb3a65e6',
+        userId: '10001', name: 'Test Student', studentId: '10002',
+        roleId: '4', sessionId: '20', apiKey: 'example-api-key',
+        token: 'example-verified-session-token',
     },
 };
 
@@ -54,7 +57,7 @@ describe('an OTP challenge is never mistaken for a trusted device', () => {
         global.fetch = jest.fn(async () => jsonResponse(LOGIN_STATUS_4));
 
         const { reloginERP } = require('../_session-utils');
-        const result = await reloginERP('2410990296', 'pw', null, 'C0FFEE00-DEAD-BEEF-CAFE-000000000001');
+        const result = await reloginERP('9900000001', 'pw', null, 'C0FFEE00-DEAD-BEEF-CAFE-000000000001');
 
         expect(result.needsOtp).toBe(true);
         expect(result.session).toBeUndefined();
@@ -65,7 +68,7 @@ describe('an OTP challenge is never mistaken for a trusted device', () => {
 
         const handler = require('../erp-login');
         const res = makeRes();
-        await handler({ method: 'POST', headers: {}, body: { username: '2410990296', password: 'pw' } }, res);
+        await handler({ method: 'POST', headers: {}, body: { username: '9900000001', password: 'pw' } }, res);
 
         expect(res.statusCode).toBe(200);
         expect(res.body.needsOtp).toBe(true);
@@ -77,11 +80,11 @@ describe('an OTP challenge is never mistaken for a trusted device', () => {
     test('a status-1 answer without a securityToken is still not a usable session', async () => {
         global.fetch = jest.fn(async () => jsonResponse({
             status: '1',
-            data: [{ userId: '24635', sessionId: '20', roleId: '4', apiKey: 'A001vt' }],
+            data: [{ userId: '10001', sessionId: '20', roleId: '4', apiKey: 'A001vt' }],
         }));
 
         const { reloginERP } = require('../_session-utils');
-        const result = await reloginERP('2410990296', 'pw');
+        const result = await reloginERP('9900000001', 'pw');
         expect(result.needsOtp).toBe(true);
     });
 
@@ -89,11 +92,11 @@ describe('an OTP challenge is never mistaken for a trusted device', () => {
         global.fetch = jest.fn(async () => jsonResponse(VERIFY_STATUS_1));
 
         const { verifyOtpWithERP, decryptSession, mintSessionToken } = require('../_session-utils');
-        const session = await verifyOtpWithERP('24635', '1234', 'C0FFEE00-DEAD-BEEF-CAFE-000000000001');
+        const session = await verifyOtpWithERP('10001', '1234', 'C0FFEE00-DEAD-BEEF-CAFE-000000000001');
 
-        expect(session.securityToken).toBe('6ced176a52410f35834cfd46cb3a65e6');
-        expect(decryptSession(mintSessionToken(session, { username: '2410990296' })).securityToken)
-            .toBe('6ced176a52410f35834cfd46cb3a65e6');
+        expect(session.securityToken).toBe('example-verified-session-token');
+        expect(decryptSession(mintSessionToken(session, { username: '9900000001' })).securityToken)
+            .toBe('example-verified-session-token');
     });
 });
 
@@ -105,8 +108,8 @@ describe('a session with no securityToken is retired at startup', () => {
         await handler({ method: 'POST', headers: {}, body: {
             action: 'check',
             token: encryptSession({
-                rollNumber: '2410990296', userId: '24635', sessionId: '20',
-                roleId: '4', apiKey: 'A001vt', studentId: '9508', securityToken: '',
+                rollNumber: '9900000001', userId: '10001', sessionId: '20',
+                roleId: '4', apiKey: 'A001vt', studentId: '10002', securityToken: '',
             }),
         } }, res);
 

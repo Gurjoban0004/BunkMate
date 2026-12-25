@@ -255,6 +255,11 @@ describe('C3 — push-send fails closed', () => {
     const originalSecret = process.env.CRON_SECRET;
     const originalRecipients = process.env.PUSH_ALLOWED_USER_IDS;
     const originalMaxTargets = process.env.PUSH_MAX_TARGETS;
+    const originalOptIns = process.env.PUSH_OPT_IN_LIMIT;
+    beforeEach(() => { delete process.env.PUSH_OPT_IN_LIMIT; });
+    afterEach(() => {
+        if (originalOptIns === undefined) delete process.env.PUSH_OPT_IN_LIMIT; else process.env.PUSH_OPT_IN_LIMIT = originalOptIns;
+    });
     afterEach(() => {
         if (originalSecret === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = originalSecret;
         if (originalRecipients === undefined) delete process.env.PUSH_ALLOWED_USER_IDS; else process.env.PUSH_ALLOWED_USER_IDS = originalRecipients;
@@ -330,6 +335,38 @@ describe('C3 — push-send fails closed', () => {
         jest.useRealTimers();
         expect(require('web-push').sendNotification).toHaveBeenCalledTimes(1);
         expect(res.body).toEqual(expect.objectContaining({ ok: true, slot: 'morning', dryRun: false, matched: 1, sent: 1, skipped: 0, pruned: 0, failed: 0 }));
+    });
+
+    test.each([
+        ['1', ['pilot', 'pilot', 'enrolled'], 200, 1],
+        ['1', ['enrolled', 'enrolled'], 409, 0],
+        ['0', ['enrolled'], 200, 0],
+    ])('opt-in limit %s keeps pilot devices separate for %j', async (limit, devices, status, sent) => {
+        process.env.CRON_SECRET = 'test-secret';
+        process.env.VAPID_PUBLIC_KEY = 'pub'; process.env.VAPID_PRIVATE_KEY = 'priv'; process.env.VAPID_SUBJECT = 'mailto:a@b.c';
+        process.env.PUSH_ALLOWED_USER_IDS = '*';
+        process.env.PUSH_MAX_TARGETS = '1';
+        process.env.PUSH_OPT_IN_LIMIT = limit;
+        jest.doMock('../_push-personalization', () => ({
+            buildPersonalizedNotification: () => ({ key: 'class', body: 'Class soon' }),
+            localDay: () => ({ dateKey: '2026-12-25' }),
+        }));
+        const docs = devices.map((kind, i) => ({
+            data: () => ({ enabled: true, consentVersion: kind === 'enrolled' ? 2 : undefined, profile: {},
+                subscription: { endpoint: 'https://web.push.apple.com/' + kind + i, keys: { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) } },
+            }),
+            ref: { path: 'users/student/push/' + i, update: jest.fn() },
+        }));
+        const res = makeRes();
+        await load(docs)({ headers: { authorization: 'Bearer test-secret' }, query: { slot: 'midday' } }, res);
+        jest.dontMock('../_push-personalization');
+        expect(res.statusCode).toBe(status);
+        const send = require('web-push').sendNotification;
+        expect(send).toHaveBeenCalledTimes(sent);
+        if (sent) {
+            expect(send.mock.calls[0][0].endpoint).toContain('/enrolled');
+            expect(res.body.blockedPilotDevices).toBe(2);
+        }
     });
 
     test('the first-device ceiling blocks multiple subscriptions before sending', async () => {
