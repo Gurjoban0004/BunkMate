@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Share, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, Share, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import QR from 'qrcode/lib/core/qrcode';
 import { useApp } from '../../context/AppContext';
 import PaperScreenHeader from '../../components/common/PaperScreenHeader';
@@ -12,6 +12,7 @@ import { showAlert } from '../../utils/alert';
 import { circleRequest, goalsFor, inviteCode, minimal, pauseKey, retryPause } from '../../services/circles';
 
 import { Button, Comparison, Disclosure, PrivacyButton, Input, Line, Note, Panel, Sharing, Title, kind } from '../../components/circles/CircleViews';
+import FriendSubjects, { Friends } from '../../components/circles/FriendSubjects';
 import CirclePreview from '../../components/circles/CirclePreview';
 
 function Invitation({ invite, revoke }) {
@@ -41,14 +42,19 @@ function Invitation({ invite, revoke }) {
     </Panel>;
 }
 export default function CirclesScreen({ preview = false, ...props }) {
-    return preview ? <CirclePreview /> : <LiveCircles {...props} />;
+    const [sample, showSample] = useState(false);
+    return preview || sample ? <CirclePreview exit={preview ? undefined : () => showSample(false)} /> :
+        <LiveCircles {...props} showSample={() => showSample(true)} />;
 }
 
-function LiveCircles({ navigation, route }) {
+function LiveCircles({ navigation, route, showSample }) {
     const { state, triggerErpSync } = useApp();
     const uid = state.userId;
     const [index,setIndex] = useState(null);
     const [selected,select] = useState(null);
+    const [person, openPerson] = useState(null);
+    const loadSubjects = useCallback(member => circleRequest('subjects',{id:selected,member}),[selected]);
+    const [audience,setAudience] = useState(null);
     const [event,choose] = useState(null);
     const [data,setData] = useState(null);
     const [mode,setMode] = useState(route?.params?.invite ? 'join' : '');
@@ -67,7 +73,7 @@ function LiveCircles({ navigation, route }) {
     const visible = useRef(true);
     const goals = useMemo(() => goalsFor(state),[state.subjects,state.settings?.dangerThreshold]);
     const refresh = useCallback(() => { epoch.current++; setData(null); reload(x => x + 1); }, []);
-    const open = id => { select(id); choose(null); setMode(''); setReview(null); refresh(); };
+    const open = id => { openPerson(null); select(id); choose(null); setMode(''); setReview(null); refresh(); };
     useEffect(() => {
         const hide = () => { visible.current = false; epoch.current++; focus(false); setData(null); setReview(null); setIndex(null); };
         const show = () => {
@@ -120,7 +126,7 @@ function LiveCircles({ navigation, route }) {
                 expiry = setTimeout(() => setData(null), 15000);
                 timer = setTimeout(() => load(false), 10000);
             } catch (e) {
-                if (current()) { setData(null); setIndex(null); tell(e.message); }
+                if (current()) { setData(null); setIndex(null); openPerson(null); tell(e.message); }
             }
         };
         load(true);
@@ -155,25 +161,29 @@ function LiveCircles({ navigation, route }) {
     ]);
     const paused = pending || index?.paused;
     const joining = mode === 'join';
-    const editPrivacy = () => { setSharing(data.sharing); setMode('edit'); };
+    const editPrivacy = () => { setAudience(data.revision); setSharing(data.sharing); setMode('edit'); };
     const pauseAll = <Button danger={!index?.paused} disabled={busy || pending}
         onPress={() => send('pause',{paused:!index?.paused})}>
         {index?.paused ? 'Resume sharing' : 'Pause all sharing'}
     </Button>;
+    const friend = data?.rows.find(r=>r.id===person && !r.mine);
+    if (friend && !paused && !data.sharing.paused && focused && state.isOnline !== false) {
+        return <FriendSubjects key={friend.id} circleName={data.name} member={friend} load={loadSubjects} close={() => openPerson(null)} />;
+    }
+    const choices = goals.map(g => ({...g, name:state.subjects.find(s => s.code===g.code)?.name}));
     return <SafeAreaView edges={['left','right']} style={{ flex: 1, backgroundColor: PAPER.background }}>
-        <TabScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 48 }}>
-            <PaperScreenHeader title={mode === 'edit' ? 'Privacy' : 'Circles'}
-                subtitle={selected && data ? data.name + ' · ' + kind(data.count) : 'Plan a class with friends'}
+        <TabScrollView key={mode || selected || 'index'} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 48 }}>
+            <PaperScreenHeader title={mode === 'edit' ? 'Privacy' : data?.name || 'Circles'}
+                subtitle={data ? (mode ? data.name : data.count === 1 ? 'Only you' : kind(data.count)) : !mode ? 'Plan a class with friends' : undefined}
+                onBack={mode === 'edit' ? () => setMode('') : selected || mode ? () => open(null) : undefined}
                 right={data && !mode ? <PrivacyButton onPress={editPrivacy} /> : null} />
-            <View style={{ paddingHorizontal: 20, gap: 14, width: '100%', maxWidth: 680, alignSelf: 'center' }}>
+            <View style={{ paddingHorizontal: 20, gap: 16, width: '100%', maxWidth: 640, alignSelf: 'center' }}>
                 {notice ? <Note>{notice}</Note> : null}
                 {busy && <Note>Saving choices…</Note>}
                 {!busy && !notice && !pending && focused && state.isOnline !== false && (!index || (selected && !data)) &&
                     <ActivityIndicator accessibilityLabel="Loading circles" color={PAPER.ink} />}
-                {!mode && (!selected || !data || paused) && <Line>
-                    {(index?.circles?.length > 0 || paused || !index) ? pauseAll : null}
-                    <Button plain disabled={busy} onPress={() => { tell(''); refresh(); }}>Refresh</Button>
-                </Line>}
+                {(!index && notice || index?.request || pending) && <Button plain disabled={busy} onPress={() => { tell(''); refresh(); }}>Refresh</Button>}
+                {!mode && paused && pauseAll}
                 {pending || state.isOnline === false ? <Note>{pending ? 'Pause pending until you reconnect. Friends may still see earlier results.' : 'Offline. Friends’ results are hidden.'}</Note> : null}
                 {index && !selected && !mode && <>
                     {index.request && <Panel>
@@ -181,21 +191,29 @@ function LiveCircles({ navigation, route }) {
                         <Note>Waiting for every member to approve. Requests expire in 24 hours.</Note>
                         <Button danger onPress={() => send('cancel',{ id: index.request.id })}>Cancel request</Button>
                     </Panel>}
-                    {!index.circles.length && !index.request && <Panel>
-                        <Title>Start with a duo</Title>
-                        <Note>Invite a friend to compare a shared class. You decide which numbers to show. You can stop at any time.</Note>
-                    </Panel>}
-                    {index.circles.map(c => <Panel key={c.id}>
-                        <Title>{c.name}</Title><Note>{kind(c.count)} · {c.count} of 8</Note>
-                        <Button onPress={() => open(c.id)}>Open Circle</Button>
-                    </Panel>)}
+                    {!index.circles.length && !index.request && <View style={{gap:10,backgroundColor:PAPER.sage,borderRadius:22,padding:22}}>
+                        <Svg aria-hidden width={90} height={60} viewBox="0 0 90 60">
+                            <Circle cx={29} cy={30} r={26} fill={PAPER.surface} stroke={PAPER.sageInk} strokeWidth={2}/>
+                            <Circle cx={59} cy={30} r={26} fill={PAPER.apricot} fillOpacity={0.8} stroke={PAPER.apricotInk} strokeWidth={2}/>
+                        </Svg>
+                        <Text style={{fontSize:26,fontWeight:'700',letterSpacing:-0.7,color:PAPER.sageInk}}>Start with a duo</Text>
+                        <Text style={{fontSize:16,lineHeight:23,color:PAPER.sageInk}}>Compare your next class with a friend. Open their name to see the subjects they share with you.</Text>
+                    </View>}
+                    {index.circles.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => open(c.id)}
+                        style={({pressed}) => ({backgroundColor:({lilac:PAPER.lavender, mint:PAPER.sage, peach:PAPER.apricot})[c.color] || PAPER.surface,
+                            padding:20,borderRadius:20,flexDirection:'row',alignItems:'center',opacity:pressed?0.65:1})}>
+                        <View style={{flex:1,gap:5}}><Title>{c.name}</Title>
+                            <Text style={{color:PAPER.ink,fontSize:14}}>{c.count === 1 ? 'Invite a friend' : kind(c.count)}</Text>
+                        </View>
+                        <Svg aria-hidden width={18} height={24}><Path d="M4 5l7 7-7 7" strokeWidth={2} stroke={PAPER.ink} fill="none" strokeLinecap="round"/></Svg>
+                    </Pressable>)}
                     {index.circles.length < 3 && <Line>{['create','join'].map(m => <Button key={m} active={m === 'create'} onPress={() => {
                         setSharing(minimal); setMode(m); setReview(null);
                     }}>{m === 'create' ? 'Create a Circle' : 'Join by code'}</Button>)}</Line>}
+                    {!index.circles.length && <Note>Your subject list starts private. You can pause sharing at any time.</Note>}
+                    {state.settings?.isAdmin && <Button plain onPress={showSample}>Try sample circles</Button>}
+                    {!!index.circles.length && !paused && pauseAll}
                 </>}
-                {(selected || mode) && <Line><Button plain onPress={() => open(null)}>‹ All Circles</Button>
-                    {selected && !mode && data && !paused && pauseAll}
-                </Line>}
                 {index && (joining || mode === 'create') && <Panel>
                     <Title>{joining ? 'Join privately' : 'New Circle'}</Title>
                     {joining ? <>
@@ -208,7 +226,7 @@ function LiveCircles({ navigation, route }) {
                     </>}
                     {(!joining || review) && <>
                         <Input label="Your alias" value={alias} change={setAlias} />
-                        <Sharing value={sharing} set={setSharing} goals={goals} />
+                        <Sharing value={sharing} set={setSharing} goals={choices} />
                         <Note>Members and people reviewing an invite can see your alias. Everyone must approve each new member. Screenshots cannot be recalled.</Note>
                         <Button active disabled={busy || !alias.trim()} onPress={() => send(mode,{ alias, name, color, sharing,
                             code: inviteCode(code), revision: review?.revision, accept: true })}>{joining ? 'Agree and request to join' : 'Create with these choices'}</Button>
@@ -216,18 +234,19 @@ function LiveCircles({ navigation, route }) {
                 </Panel>}
                 {data && !pending && <>
 
-                    {mode === 'edit' ? <Panel><Sharing value={sharing} set={setSharing} goals={goals} />
-                        <Button active onPress={() => send('sharing',{ sharing })}>Save sharing choices</Button>
+                    {mode === 'edit' ? <Panel>{pauseAll}<Sharing value={sharing} set={setSharing} goals={choices} />
+                        <Button active onPress={() => send('sharing',{ sharing, revision:audience })}>Save sharing choices</Button>
                         <Button onPress={() => setMode('')}>Cancel</Button>
-                        <Button onPress={() => send('sharing',{ sharing: { ...data.sharing, paused: !data.sharing.paused } })}>
+                        <Button onPress={() => send('sharing',{ revision:data.revision, sharing: { ...data.sharing, paused: !data.sharing.paused } })}>
                             {data.sharing.paused ? 'Resume here' : 'Pause here'}
                         </Button>
-                        {pauseAll}</Panel> : <>
+                        </Panel> : <>
                         {paused || data.sharing.paused ? <Note>Sharing is paused. Decisions are hidden.</Note> :
+                            <><Friends rows={data.rows} open={openPerson} />
                             <Comparison data={data} choose={choose} vote={choice => send('vote',{ event: data.event, choice })}
-                                sync={async () => { await triggerErpSync(true,false,true); refresh(); }} />}
+                                sync={async () => { await triggerErpSync(true,false,true); refresh(); }} /></>}
                         {data.pending && <Panel><Title>Admit {data.pending.alias}?</Title>
-                            <Note>{data.pending.count} of {data.count} approved. This expands your audience.</Note>
+                            <Note>{data.pending.count} of {data.count} approved. Everyone must confirm subject list sharing again after a new member joins.</Note>
                             <Line>{!data.pending.approved && <Button active onPress={() => send('approve',{member:data.pending.id})}>Approve</Button>}
                                 <Button danger onPress={() => send('decline',{member:data.pending.id})}>Decline</Button></Line>
                         </Panel>}

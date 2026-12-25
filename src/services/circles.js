@@ -2,7 +2,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getErpToken } from '../storage/erpTokenStorage';
 import { apiCall } from './erpService';
 
-export const circlesEnabled = process.env.EXPO_PUBLIC_CIRCLES_ENABLED === 'true';
 export const minimal = { hidden: [], paused: false, current: false, projected: false, allowance: false, recovery: false };
 export const inviteCode = text => text.trim().split('#join=').pop().toUpperCase();
 export const pauseKey = uid => '@presence_pause:' + uid;

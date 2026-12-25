@@ -1,3 +1,4 @@
+const { eligible } = require('./_circle-access');
 const { randomBytes } = require('crypto');
 const { codeOK, weeklySchedule, upcoming, outcome } = require('./_circle-decisions');
 
@@ -13,7 +14,9 @@ const label = value => {
 };
 const preferences = (p = {}) => {
     check(p && Array.isArray(p.hidden) && p.hidden.length <= 60 && p.hidden.every(codeOK));
-    return { paused: p.paused === true, current: p.current === true, projected: p.projected === true,
+    const published = p.published ?? [];
+    check(Array.isArray(published) && published.length <= 60 && published.every(codeOK));
+    return { published: [...new Set(published)].filter(code => !p.hidden.includes(code)), paused: p.paused === true, current: p.current === true, projected: p.projected === true,
         recovery: p.recovery === true, allowance: p.allowance === true, hidden: p.hidden };
 };
 const member = (uid, body) => ({ uid, id: random(), alias: label(body.alias), sharing: preferences(body.sharing) });
@@ -28,7 +31,7 @@ const joinLimit = p => check(p.ids.length < 3, 'Up to three Circles per account'
 
 // Capture only the grid of a student who has joined. The client cannot write it.
 async function recordGrid(db, uid, parsed) {
-    if (process.env.CIRCLES_ENABLED !== 'true' || !/^[\w-]{1,64}$/.test(uid)) return;
+    if (!eligible(uid) || !/^[\w-]{1,64}$/.test(uid)) return;
     try {
         await db.runTransaction(async tx => {
             const ref = db.doc(profilePath(uid));
@@ -48,6 +51,7 @@ async function runCircle(db, uid, b, now = Date.now()) {
         const save = (id,p) => put(profilePath(id), p.ids.length ? p :
             { ...fresh(), paused: p.paused, request: p.request || null });
         const { action } = b;
+        const inPilot = other => process.env.CIRCLES_PILOT_ROLLS === undefined || eligible(other);
         check(!await read(revoked(uid)));
         const closure = await read('accountClosures/' + uid);
         check(!closure || (!closure.removing && b.sessionIssuedAt > closure.closedAt));
@@ -139,12 +143,36 @@ async function runCircle(db, uid, b, now = Date.now()) {
         }
         check(self && me.ids.includes(id));
         const pending = c.pending?.until > now ? c.pending : null;
+        if (action === 'subjects') {
+            const other = c.members.find(m => m.id === b.member);
+            check(other && other !== self && inPilot(other.uid));
+            const them = await profile(other.uid);
+            check(them.ids.includes(id) && !await read(revoked(other.uid)));
+            const consent = other.sharing.published;
+            const empty = { subjects: [] };
+            if (me.paused || them.paused || self.sharing.paused || other.sharing.paused || !consent?.length) return empty;
+            const cache = await read('admin/activity/attendanceCache/' + other.uid);
+            if (!Array.isArray(cache?.subjects) || !Number.isFinite(cache.cachedAt) ||
+                cache.cachedAt > now || now - cache.cachedAt >= 86400000) return empty;
+            // Only unique, explicitly selected codes qualify, even after a semester change.
+            const subjects = [];
+            for (const code of consent) {
+                if (!codeOK(code) || other.sharing.hidden.includes(code)) continue;
+                const matches = cache.subjects.filter(s => s?.code === code);
+                if (matches.length !== 1) continue;
+                const { name, attended, delivered } = matches[0];
+                if (!Number.isSafeInteger(attended) || !Number.isSafeInteger(delivered) ||
+                    attended < 0 || attended > delivered) continue;
+                subjects.push({ code, name: typeof name === 'string' ? name.slice(0,100) : code, attended, delivered });
+            }
+            return subjects.length ? { subjects, cachedAt: cache.cachedAt } : empty;
+        }
         if (action === 'view') {
             const events = upcoming(me, now);
             const event = events.find(e => e.id === b.event) || events[0];
             const audience = await Promise.all(c.members.map(async m => {
                 const p = m === self ? me : await profile(m.uid);
-                const blocked = me.paused || self.sharing.paused || !event || p.paused || m.sharing.paused ||
+                const blocked = !inPilot(m.uid) || me.paused || self.sharing.paused || !event || p.paused || m.sharing.paused ||
                     !p.ids.includes(id) || (m !== self && await read(revoked(m.uid)));
                 const cache = blocked ? null : await read('admin/activity/attendanceCache/' + m.uid);
                 const sharing = m === self ? { ...m.sharing, current: true, projected: true } : m.sharing;
@@ -182,7 +210,7 @@ async function runCircle(db, uid, b, now = Date.now()) {
                     ranges.push({ dates, classes:selected.length, verdict:together(selected) });
                 }
             }
-            return { ...summary(c), rows, owner, paused: me.paused, sharing: self.sharing,
+            return { ...summary(c), revision:c.revision, rows, owner, paused: me.paused, sharing: self.sharing,
                 next: next?.id || null, ranges,
                 events: events.map(({id,code,start,end,date,units}) => ({id,code,start,end,date,units})),
                 event: event?.id || null, invitation: owner && c.invite?.until > now ? c.invite : null,
@@ -207,18 +235,22 @@ async function runCircle(db, uid, b, now = Date.now()) {
                 if (pending.approved.length === c.members.length) {
                     const guest = pending.guest.uid;
                     const p = await profile(guest);
-                    check(!await read(revoked(guest)) && !p.ids.includes(id));
+                    check(inPilot(guest) && !await read(revoked(guest)) && !p.ids.includes(id));
                     joinLimit(p);
                     check(p.request === id);
                     delete p.request;
                     p.ids.push(id);
+                    // Existing members must renew list sharing for the expanded audience.
+                    for (const m of c.members) m.sharing.published = [];
                     c.members.push(pending.guest);
                     save(guest,p);
                     changed();
                 }
             }
         } else if (action === 'sharing') {
-            self.sharing = preferences(b.sharing);
+            const sharing = preferences(b.sharing);
+            if (sharing.published.length) check(b.revision === c.revision, 'Membership changed. Review your sharing choices again.');
+            self.sharing = sharing;
             delete self.vote;
         } else if (action === 'vote') {
             check(!me.paused && !self.sharing.paused && ['In','Attending','Undecided'].includes(b.choice));

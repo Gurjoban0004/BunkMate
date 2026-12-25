@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import SectionTabs from '../common/SectionTabs';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { PAPER, COLORS, TABULAR } from '../../theme/theme';
 
@@ -79,16 +80,30 @@ function Toggle({ label, value, change }) {
     </View>;
 }
 export function Sharing({ value, set, goals }) {
+    const visible = goals.filter(g => !value.hidden.includes(g.code));
+    const published = value.published || [];
+    const all = visible.length > 0 && visible.every(g => published.includes(g.code));
     return <>
-        <Title>What friends can see</Title>
+        <Title>Subject list</Title>
+        <Note>Share subject names, periods attended, totals and percentages with this circle. New subjects stay private.</Note>
+        {visible.length > 0 ? <>
+            <Toggle label="Share all current subjects" value={all}
+                change={on => set({...value, published:on ? visible.map(g=>g.code) : []})} />
+            <Disclosure label={'Choose subjects · ' + visible.filter(g => published.includes(g.code)).length + ' shared'}>
+                {visible.map(g => <Toggle key={g.code} label={g.name || g.code} value={published.includes(g.code)}
+                    change={show => set({...value,published: show ? [...published,g.code] : published.filter(code=>code!==g.code)})}/>)}
+            </Disclosure>
+        </> : <Note>No eligible subjects. Sync your college account or unhide a class.</Note>}
+        <Title>Class comparisons</Title>
         <Note>Friends see your alias, your class verdict and any vote you cast. Choose which numbers to add.</Note>
         <View>{Object.entries(fields).map(([key,label]) => <Toggle key={key} label={label}
             value={value[key]} change={v => set({ ...value, [key]: v })} />)}</View>
         {goals.length > 0 && <>
-            <Title>Shared subjects</Title>
-            <Note>Turn off a subject to hide it. New subjects are shared by default.</Note>
-            <View>{goals.map(({code}) => <Toggle key={code} label={code} value={!value.hidden.includes(code)}
-                change={show => set({ ...value, hidden: show ? value.hidden.filter(x => x !== code) : [...value.hidden,code] })} />)}</View>
+            <Disclosure label="Visible classes">
+            <Note>Turning off a class hides it from both comparisons and your subject list.</Note>
+            <View>{goals.map(({code,name}) => <Toggle key={code} label={name || code} value={!value.hidden.includes(code)}
+                change={show => set({ ...value, published:published.filter(x => x !== code), hidden: show ? value.hidden.filter(x => x !== code) : [...value.hidden,code] })} />)}</View>
+            </Disclosure>
         </>}
     </>;
 }
@@ -180,12 +195,15 @@ export function Comparison({ data, choose, vote, sync }) {
                         <Text style={[styles.label,{color:PAPER.secondary}]}>Next option →</Text>
                     </Pressable>}
                 </View>
-                <Line>{visibleEvents.map(e => <Pressable key={e.id} accessibilityRole="button" accessibilityState={{selected:e.id===data.event}}
-                    onPress={() => {showAll(false); choose(e.id);}} style={s => [touch(s),{ minHeight:height, borderRadius:12, paddingHorizontal:13, paddingVertical:8,
-                        backgroundColor:e.id===data.event ? PAPER.ink : PAPER.surface, borderWidth:1,
-                        borderColor:e.id===data.event ? PAPER.ink : PAPER.line, flexGrow:1, maxWidth:'100%', justifyContent:'center' }]}>
-                    <Text style={[styles.label,{color:e.id===data.event ? PAPER.surface : PAPER.ink}]}>{e.code} · {e.date === event.date ? '' : shortDate(e.date)+' · '}{e.start}</Text>
-                </Pressable>)}</Line>
+                {!many && visibleEvents.length > 1 ? <SectionTabs label="Class" value={data.event} onChange={choose}
+                    options={visibleEvents.map(e => [e.id, e.code + ' · ' + (e.date === event.date ? '' : shortDate(e.date)+' · ') + e.start])} /> :
+                    visibleEvents.map(e => <Pressable key={e.id} accessibilityRole="button" disabled={!allClasses} accessibilityState={{selected:e.id===data.event}}
+                        onPress={() => {showAll(false); choose(e.id);}} style={s => [touch(s),{minHeight:height,justifyContent:'center',
+                            borderBottomWidth:1,borderBottomColor:PAPER.line}]}>
+                        <Text style={[styles.label,{textAlign:'left',color:e.id===data.event ? PAPER.ink : PAPER.secondary}]}>
+                            {e.code} · {e.date === event.date ? '' : shortDate(e.date)+' · '}{e.start}
+                        </Text>
+                    </Pressable>)}
             </View>
             <View style={[styles.row,{gap:14}]}>
                 <GroupMark rows={data.rows}/>

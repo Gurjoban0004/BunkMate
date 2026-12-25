@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { formatPct, getSubjectLeaveChips } from '../../utils/attendance';
 import { shortSubjectName } from '../../utils/subjectName';
-import { SPACING, FONT_SIZES, TABULAR, PAPER, subjectTint } from '../../theme/theme';
+import { SPACING, FONT_SIZES, TABULAR, subjectTint } from '../../theme/theme';
 import ProgressRing from '../common/ProgressRing';
 import usePressScale from '../../hooks/usePressScale';
 
@@ -28,7 +28,7 @@ const SubjectRow = ({ subject, status, subjects, onPress }) => {
     const { scale, onPressIn, onPressOut } = usePressScale(0.97);
     const { name, percentage, attendedUnits, totalUnits, skipInfo } = subject;
 
-    // Only the ring and verdict use subject colour.
+    // Use the same subject colour as Today and the timetable.
     const tint = subjectTint(subject.id, subjects);
     const leaveInfo = getSubjectLeaveChips(subject);
 
@@ -36,7 +36,7 @@ const SubjectRow = ({ subject, status, subjects, onPress }) => {
         <TouchableOpacity accessibilityRole="button" onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} activeOpacity={0.95}>
             <Animated.View style={[
                 styles.container,
-                { backgroundColor: PAPER.surface, borderColor: PAPER.line, transform: [{ scale }] },
+                { backgroundColor: tint.bg, transform: [{ scale }] },
             ]}>
                 {/* Ring and track are both the subject's accent — filled at full
                     weight, unfilled at low. It used to fill green/amber/red, and
@@ -52,13 +52,13 @@ const SubjectRow = ({ subject, status, subjects, onPress }) => {
                     color={tint.accent}
                     trackColor={tint.accent}
                 >
-                    <Text style={{ ...TABULAR, fontSize: 12, fontWeight: '700', color: PAPER.ink }}>{formatPct(percentage)}%</Text>
+                    <Text style={{ ...TABULAR, fontSize: 12, fontWeight: '700', color: tint.ink }}>{formatPct(percentage)}%</Text>
                 </ProgressRing>
 
                 <View style={styles.content}>
                     <View style={styles.topRow}>
-                        <Text style={[styles.name, { color: PAPER.ink }]} numberOfLines={1}>{shortSubjectName(name)}</Text>
-                        <Text style={[styles.countText, { color: PAPER.secondary }]}>{attendedUnits} / {totalUnits}</Text>
+                        <Text style={[styles.name, { color: tint.ink }]} numberOfLines={1}>{shortSubjectName(name)}</Text>
+                        <Text style={[styles.countText, { color: tint.ink }]}>{attendedUnits} / {totalUnits}</Text>
                     </View>
                     <View style={styles.bottomRow}>
                         <Text style={[styles.verdict, { color: tint.ink }]} numberOfLines={1}>
@@ -85,7 +85,7 @@ const getStyles = () => StyleSheet.create({
         flexDirection: 'row', alignItems: 'center', gap: SPACING.md,
         marginHorizontal: SPACING.screenPadding,
         marginBottom: SPACING.md - 4, padding: SPACING.md,
-        borderRadius: 16, borderWidth: 1,
+        borderRadius: 16,
     },
     content: { flex: 1 },
     topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: SPACING.sm },

@@ -10,7 +10,7 @@ import {
     Platform,
     Modal,
     KeyboardAvoidingView,
-    AppState, Linking, Switch
+    BackHandler, AppState, Linking, Switch
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS, SPACING, BORDER_RADIUS, FONT_SIZES, SHADOWS, PALETTES, PAPER } from '../../theme/theme';
@@ -19,7 +19,7 @@ import { clearAppState, saveAppState, deleteUserAccount } from '../../storage/st
 import { auth } from '../../config/firebase';
 import { signOut } from 'firebase/auth';
 import { withdrawLegacyResearch } from '../../storage/researchStorage';
-import { circlesEnabled, pauseKey, retryPause } from '../../services/circles';
+import { pauseKey, retryPause } from '../../services/circles';
 import { apiCall } from '../../services/erpService';
 import { clearErpToken } from '../../storage/erpTokenStorage';
 import { showAlert } from '../../utils/alert';
@@ -35,9 +35,21 @@ import { getErrorCrumbs, clearErrorCrumbs } from '../../utils/errorCrumbs';
 
 import { checkBundle, updatesModule } from '../../services/ota';
 
-const SettingsScreen = ({ navigation }) => {
+import { Appearance, PreferencesHome, pageTitle } from '../../components/settings/Preferences';
+
+const SettingsScreen = ({ navigation, route }) => {
+    const [page, setPage] = useState(route?.params?.section === 'reminders' ? 'reminders' : null);
+    useEffect(() => {
+        if (Platform.OS !== 'android' || !page) return;
+        const back = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (!navigation.isFocused()) return false;
+            setPage(null);
+            return true;
+        });
+        return () => back.remove();
+    }, [navigation, page]);
     const styles = getStyles();
-    const { state, dispatch, triggerErpSync, isErpSyncing } = useApp();
+    const { state, circlesEnabled, dispatch, triggerErpSync, isErpSyncing } = useApp();
     const [editingName, setEditingName] = useState(false);
     const [tempName, setTempName] = useState(state.userName || '');
     const [webReminderEnabled, setWebReminderEnabled] = useState(false);
@@ -302,428 +314,389 @@ const SettingsScreen = ({ navigation }) => {
 
     return (
         <SafeAreaView style={styles.container} edges={{ top: 'off', bottom: 'off', left: 'additive', right: 'additive' }}>
-            <TabScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-                <PaperScreenHeader
-                    title="Settings"
-                    bleed={{ top: SPACING.md }}
-                    onBack={navigation.canGoBack() ? () => navigation.goBack() : null}
-                />
-
-                {/* College account */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>COLLEGE ACCOUNT</Text>
-                    <View style={styles.cardGroup}>
-                        <View style={[styles.settingRow, styles.groupItem, styles.primarySettingRow]}>
-                            <View style={styles.settingInfo}>
-                                <Text style={styles.cardTitle}>
-                                    {!state.settings?.erpConnected ? 'Not connected' : needsSignIn ? 'Signed out by our college' : 'Connected'}
-                                </Text>
-                                <Text style={styles.cardDescription}>
-                                    {state.erpRollNumber ? `${state.erpRollNumber}  ·  ` : ''}
-                                    Updated through {collegeLabel}
-                                    {state.erpSync?.lastGlobalSyncAt
-                                        ? `  ·  Synced ${formatRelativeTime(state.erpSync.lastGlobalSyncAt)}`
-                                        : ''}
-                                </Text>
-                            </View>
-                            <TouchableOpacity
-                                style={[styles.syncButton, isErpSyncing && styles.syncingButton]}
-                                onPress={() => triggerErpSync(true)}
-                                disabled={isErpSyncing}
-                            >
-                                <Text style={styles.syncButtonText}>
-                                    {isErpSyncing ? 'Syncing' : 'Sync'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        {needsSignIn && (
-                            <>
-                                <View style={styles.divider} />
-                                <TouchableOpacity
-                                    style={styles.groupItem}
-                                    onPress={() => dispatch({ type: 'ERP_RECONNECT_OPEN' })}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Sign in again"
-                                >
-                                    <Text style={[styles.linkText, { color: COLORS.primary }]}>Sign in again</Text>
-                                    <Text style={styles.chevron}>›</Text>
-                                </TouchableOpacity>
-                            </>
-                        )}
-
-                        {!state.settings?.erpConnected && (
-                            <>
-                                <View style={styles.divider} />
-                                <TouchableOpacity
-                                    style={styles.groupItem}
-                                    onPress={() => navigation.navigate('ERPConnect')}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Connect our college account"
-                                >
-                                    <Text style={[styles.linkText, { color: COLORS.primary }]}>Connect our college account</Text>
-                                    <Text style={styles.chevron}>›</Text>
-                                </TouchableOpacity>
-                            </>
-                        )}
-
-                        {state.settings?.erpConnected && (
-                            <>
-                                <View style={styles.divider} />
-                                <TouchableOpacity
-                                    style={styles.groupItem}
-                                    onPress={() => {
-                                        showAlert(
-                                            'Re-match subjects',
-                                            'Pulls our subjects and the full day-by-day record again from scratch. Use it if something looks mismatched.',
-                                            [
-                                                { text: 'Cancel', style: 'cancel' },
-                                                {
-                                                    text: 'Refresh',
-                                                    onPress: () => {
-                                                        rematchPendingRef.current = true;
-                                                        const cleared = state.subjects.map(s => ({ ...s, erpSubjectId: null }));
-                                                        dispatch({ type: 'SET_SUBJECTS', payload: cleared });
-                                                    }
-                                                }
-                                            ]
-                                        );
-                                    }}
-                                    disabled={isErpSyncing}
-                                >
-                                    <Text style={[styles.linkText, { color: COLORS.primary }]}>Re-match subjects</Text>
-                                    <Text style={styles.chevron}>›</Text>
-                                </TouchableOpacity>
-                                <View style={styles.divider} />
-                                <TouchableOpacity
-                                    style={styles.groupItem}
-                                    onPress={() => {
-                                        showAlert(
-                                            'Disconnect our college account?',
-                                            'Our numbers stay as they are, but they will stop updating until you connect again.',
-                                            [
-                                                { text: 'Cancel', style: 'cancel' },
-                                                {
-                                                    text: 'Disconnect',
-                                                    style: 'destructive',
-                                                    onPress: async () => {
-                                                        await clearErpToken();
-                                                        dispatch({
-                                                            type: 'UPDATE_SETTINGS',
-                                                            payload: { erpConnected: false }
-                                                        });
-                                                        dispatch({ type: 'ERP_SESSION_RESTORED' });
-                                                        showAlert('Disconnected', 'Connect again any time from here.');
-                                                    }
-                                                }
-                                            ]
-                                        );
-                                    }}
-                                    disabled={isErpSyncing}
-                                >
-                                    <Text style={[styles.linkText, { color: COLORS.dangerText }]}>Disconnect</Text>
-                                    <Text style={styles.chevron}>›</Text>
-                                </TouchableOpacity>
-                            </>
-                        )}
-                    </View>
-                </View>
-
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>SYNC HISTORY</Text>
-                    <View style={styles.cardGroup}>
-                        <View style={styles.groupItem}>
-                            <Text style={styles.linkText}>Last checked · {state.settings?.lastErpCheck ? formatRelativeTime(state.settings.lastErpCheck) : '—'}</Text>
-                            <Text style={styles.linkText}>College data · {state.settings?.lastErpSync ? formatRelativeTime(state.settings.lastErpSync) : '—'}</Text>
-                        </View>
-                        {(state.attendanceChanges || []).slice(0,5).map(({id,at,before,after}) => (
-                            <View style={styles.groupItem} key={at + id}>
-                                <Text style={styles.cardTitle}>{state.subjects.find(s => s.id === id)?.name || 'Subject'} · {formatRelativeTime(at)}</Text>
-                                <Text style={styles.linkText}>{before[0]}/{before[1]} → {after[0]}/{after[1]} · DL {before[2]} → {after[2]} · ML {before[3]} → {after[3]}</Text>
-                            </View>
-                        ))}
-                    </View>
-                </View>
-
-                {circlesEnabled && <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>CIRCLES PRIVACY</Text>
-                    <View style={styles.cardGroup}>
-                        <TouchableOpacity style={styles.groupItem} onPress={async () => {
-                            try {
-                                await AsyncStorage.setItem(pauseKey(state.userId),'1');
-                                await retryPause(state.userId);
-                                showAlert('Sharing paused', 'Resume in Circles when you choose.');
-                            } catch {
-                                showAlert('Pause not confirmed', 'Reconnect and check Circles. Friends may still see your decisions.');
-                            }
-                        }}>
-                            <Text style={styles.linkText}>Pause sharing in all Circles</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>}
-                {/* Attendance Section */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>ATTENDANCE</Text>
-                    <View style={styles.cardGroup}>
-                        <View style={[styles.settingRow, styles.groupItem]}>
-                            <View style={styles.settingInfo}>
-                                <Text style={styles.cardTitle}>Default goal</Text>
-                            </View>
-                            <TouchableOpacity 
-                                style={styles.thresholdValueBox}
-                                onPress={() => handleOpenThresholdEditor(null)}
-                            >
-                                <Text style={styles.thresholdValueText}>{dangerThreshold}%</Text>
-                                <Text style={styles.dropdownIcon}>▼</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <View style={styles.divider} />
-                        <TouchableOpacity style={styles.groupItem} onPress={() => navigation.navigate('EditTimetable')}>
-                            <Text style={styles.linkText}>Timetable</Text>
-                            <Text style={styles.chevron}>›</Text>
-                        </TouchableOpacity>
-                        <View style={styles.divider} />
-                        <TouchableOpacity style={styles.groupItem} onPress={() => navigation.navigate('EditSubjects')}>
-                            <Text style={styles.linkText}>Subjects</Text>
-                            <Text style={styles.chevron}>›</Text>
-                        </TouchableOpacity>
-                        <View style={styles.divider} />
-                        <View style={[styles.settingRow, styles.groupItem]}>
-                            <View style={styles.settingInfo}>
-                                <Text style={styles.cardTitle}>Semester end</Text>
-                            </View>
-                            <PlatformDatePicker
-                                date={semesterEndDate ? new Date(semesterEndDate) : null}
-                                minimumDate={new Date()}
-                                onDateChange={(date) => {
-                                    updateSetting('semesterEndDate', date ? date.toISOString() : null);
-                                }}
-                            />
-                        </View>
-                    </View>
-                </View>
-
-                {/* App Section */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>APP</Text>
-                    <View style={styles.cardGroup}>
-                        <View style={[styles.settingRow, styles.groupItem]}>
-                            <View style={styles.settingInfo}>
-                                <Text style={styles.cardTitle}>Theme</Text>
-                            </View>
-                            <View style={styles.optionsGroupSmall}>
-                                <TouchableOpacity
-                                    style={[styles.smallOptionBtn, theme === 'light' && styles.optionButtonActive]}
-                                    onPress={() => updateSetting('theme', 'light')}
-                                >
-                                    <Text style={[styles.optionText, theme === 'light' && styles.optionTextActive]}>Light</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    style={[styles.smallOptionBtn, theme === 'dark' && styles.optionButtonActive]}
-                                    onPress={() => updateSetting('theme', 'dark')}
-                                >
-                                    <Text style={[styles.optionText, theme === 'dark' && styles.optionTextActive]}>Dark</Text>
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-
-                        <View style={styles.divider} />
-
-                        {/* UI Palette Picker */}
-                        {/* Two columns of actual swatch blocks, not a seven-row
-                            list of names. A palette is a look; you pick it by
-                            seeing it, and seven full-width rows made the rest of
-                            Settings a scroll away. */}
-                        <View style={styles.paletteSection}>
-                            <Text style={styles.paletteSectionLabel}>UI Palette</Text>
-                            <View style={styles.paletteGrid}>
-                                {Object.values(PALETTES).map((palette) => {
-                                    const isActive = uiPalette === palette.id;
-                                    return (
-                                        <TouchableOpacity
-                                            key={palette.id}
-                                            style={[styles.paletteCard, isActive && styles.paletteCardActive]}
-                                            onPress={() => updateSetting('uiPalette', palette.id)}
-                                            activeOpacity={0.8}
-                                            accessibilityRole="radio"
-                                            accessibilityState={{ selected: isActive }}
-                                            accessibilityLabel={palette.name}
-                                        >
-                                            <View style={[styles.paletteSwatches, { backgroundColor: palette.swatches[0] }]}>
-                                                {palette.swatches.slice(1).map((color, i) => (
-                                                    <View key={i} style={[styles.paletteDot, { backgroundColor: color }]} />
-                                                ))}
-                                            </View>
-                                            <Text style={[styles.paletteName, isActive && styles.paletteNameActive]} numberOfLines={1}>
-                                                {palette.name}
-                                            </Text>
-                                            <Text style={styles.paletteDesc} numberOfLines={2}>{palette.description}</Text>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        {Platform.OS === 'android' && (
-                            <>
-                                <View style={styles.divider} />
+            <TabScrollView key={page || 'main'} style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <PaperScreenHeader title={pageTitle(page)} bleed={{ top: SPACING.md }}
+                    onBack={page ? () => setPage(null) : navigation.canGoBack() ? () => navigation.goBack() : null} />
+                <View style={{ maxWidth: 640, width: '100%', alignSelf: 'center' }}>
+                    {!page && <PreferencesHome open={setPage} name={state.userName} syncing={isErpSyncing}
+                        sync={state.settings?.erpConnected && !needsSignIn ? () => triggerErpSync(true) : null}
+                        status={needsSignIn ? 'Sign in again to sync' : !state.settings?.erpConnected ? 'College disconnected'
+                            : state.isOnline === false ? 'Offline' : state.erpSync?.lastGlobalSyncAt
+                                ? 'Synced ' + formatRelativeTime(state.erpSync.lastGlobalSyncAt) : 'College connected'}
+                        values={{
+                            attendance: dangerThreshold + '% goal',
+                            reminders: Platform.OS === 'web' ? (webReminderEnabled ? 'On' : 'Off') :
+                                Platform.OS === 'android' ? (allowed && (smartAlertsEnabled || notificationEnabled) ? 'On' : 'Off') : false,
+                            appearance: PALETTES[uiPalette]?.name || 'Linen',
+                            privacy: circlesEnabled ? null : false,
+                            college: needsSignIn ? 'Sign in' : state.settings?.erpConnected ? 'Connected' : 'Off',
+                            about: 'v' + APP_VERSION,
+                        }} />}
+                    {page === 'appearance' && <Appearance theme={theme} palette={uiPalette} update={updateSetting} />}
+                    {page === 'attendance' && <>
+                        <View style={styles.section}>
+                            <View style={styles.cardGroup}>
                                 <View style={[styles.settingRow, styles.groupItem]}>
                                     <View style={styles.settingInfo}>
-                                        <Text style={styles.cardTitle}>Morning plan</Text>
-                                        <Text style={styles.cardDescription}>Your class schedule around {formatTime(notificationTime)} on teaching days.</Text>
+                                        <Text style={styles.cardTitle}>Default goal</Text>
                                     </View>
-                                    <Switch
-                                        value={allowed && notificationEnabled}
-                                        disabled={savingPush}
-                                        onValueChange={v => setAndroidAlert('notificationEnabled', v)}
-                                        trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
-                                        thumbColor={allowed && notificationEnabled ? COLORS.primary : COLORS.textMuted}
-                                        accessibilityLabel="Morning plan notification"
-                                    />
-                                </View>
-                                <View style={styles.divider} />
-                                <View style={[styles.settingRow, styles.groupItem]}>
-                                    <View style={styles.settingInfo}>
-                                        <Text style={styles.cardTitle}>Goal alerts</Text>
-                                        <Text style={styles.cardDescription}>A heads-up when a subject drops below its goal.</Text>
-                                    </View>
-                                    <Switch
-                                        value={allowed && smartAlertsEnabled}
-                                        disabled={savingPush}
-                                        onValueChange={v => setAndroidAlert('smartAlertsEnabled', v)}
-                                        trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
-                                        thumbColor={allowed && smartAlertsEnabled ? COLORS.primary : COLORS.textMuted}
-                                        accessibilityLabel="Goal alerts"
-                                    />
-                                </View>
-                            </>
-                        )}
-
-                        {Platform.OS === 'web' && (
-                            <>
-                                <View style={styles.divider} />
-                                <View style={[styles.settingRow, styles.groupItem]}>
-                                    <View style={styles.settingInfo}>
-                                        <Text style={styles.cardTitle}>Class guidance</Text>
-                                        <Text style={styles.cardDescription}>{savingPush ? 'Saving…' : webReminderEnabled ? 'On for this device. Timetable and attendance summaries help plan your alerts.' : 'Get reminders before class. This sends your timetable and attendance summary to Presence.'}</Text>
-                                    </View>
-                                    <Switch
-                                        accessibilityLabel="Class guidance" disabled={savingPush}
-                                        value={webReminderEnabled}
-                                        onValueChange={handleWebReminderToggle}
-                                        trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
-                                        thumbColor={webReminderEnabled ? COLORS.primary : COLORS.textMuted}
-                                    />
-                                </View>
-                            </>
-                        )}
-                    </View>
-                </View>
-
-                {/* Account Section */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>ACCOUNT</Text>
-                    <View style={styles.cardGroup}>
-                        <View style={[styles.settingRow, styles.groupItem]}>
-                            <Text style={styles.settingLabel}>Name</Text>
-                            {editingName ? (
-                                <View style={styles.nameEditContainer}>
-                                    <TextInput
-                                        style={styles.nameInput}
-                                        value={tempName}
-                                        onChangeText={setTempName}
-                                        autoFocus
-                                        onBlur={handleSaveName}
-                                        onSubmitEditing={handleSaveName}
-                                    />
-                                    <TouchableOpacity style={styles.nameSaveButton} onPress={handleSaveName}>
-                                        <Text style={styles.saveButton}>Save</Text>
+                                    <TouchableOpacity
+                                        style={styles.thresholdValueBox}
+                                        onPress={() => handleOpenThresholdEditor(null)}
+                                    >
+                                        <Text style={styles.thresholdValueText}>{dangerThreshold}%</Text>
+                                        <Text style={styles.dropdownIcon}>▼</Text>
                                     </TouchableOpacity>
                                 </View>
-                            ) : (
-                                <TouchableOpacity style={styles.nameDisplay} onPress={() => { setTempName(state.userName || ''); setEditingName(true); }}>
-                                    <Text style={styles.nameText}>{state.userName || 'Not set'}</Text>
-                                    <Text style={styles.editIcon}>Edit</Text>
+
+                                <View style={styles.divider} />
+                                <TouchableOpacity style={styles.groupItem} onPress={() => navigation.navigate('EditTimetable')}>
+                                    <Text style={styles.linkText}>Timetable</Text>
+                                    <Text style={styles.chevron}>›</Text>
                                 </TouchableOpacity>
-                            )}
+                                <View style={styles.divider} />
+                                <TouchableOpacity style={styles.groupItem} onPress={() => navigation.navigate('EditSubjects')}>
+                                    <Text style={styles.linkText}>Subjects</Text>
+                                    <Text style={styles.chevron}>›</Text>
+                                </TouchableOpacity>
+                                <View style={styles.divider} />
+                                <View style={[styles.settingRow, styles.groupItem]}>
+                                    <View style={styles.settingInfo}>
+                                        <Text style={styles.cardTitle}>Semester end</Text>
+                                    </View>
+                                    <PlatformDatePicker
+                                        date={semesterEndDate ? new Date(semesterEndDate) : null}
+                                        minimumDate={new Date()}
+                                        onDateChange={(date) => {
+                                            updateSetting('semesterEndDate', date ? date.toISOString() : null);
+                                        }}
+                                    />
+                                </View>
+                            </View>
                         </View>
-                        <View style={styles.divider} />
-                        {Platform.OS === 'web' && <>
-                            <TouchableOpacity style={styles.groupItem} accessibilityRole="button" accessibilityLabel="Download attendance backup" onPress={() => {
-                                try { downloadAttendanceBackup(state); }
-                                catch { showAlert('Backup unavailable', 'The download could not start. Please try again before removing the Home Screen app.'); }
-                            }}>
-                                <View style={styles.settingInfo}>
-                                    <Text style={styles.cardTitle}>Download attendance backup</Text>
-                                    <Text style={styles.cardDescription}>Save our records and settings before reinstalling</Text>
-                                </View>
-                                <Text style={styles.chevron}>›</Text>
-                            </TouchableOpacity>
-                            <View style={styles.divider} />
-                        </>}
-                        <TouchableOpacity style={styles.logoutButton} onPress={async () => {
-                            try {
-                                const removed = await withdrawLegacyResearch(apiCall);
-                                showAlert('Research', removed ? 'Legacy contribution removed.' : 'No contribution ID on this device.');
-                            } catch { showAlert('Removal pending', 'Connect and try again.'); }
-                        }}><Text style={{ color: COLORS.primary }}>Remove legacy research data</Text></TouchableOpacity>
-                        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                            <View style={styles.accountButtonContent}>
-                                <View style={styles.accountButtonTextContainer}>
-                                    <Text style={styles.accountButtonTitle}>Log out</Text>
-                                    <Text style={styles.accountButtonSubtitle}>Keep your college account and synced records</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-                        <View style={styles.divider} />
-                        <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
-                            <View style={styles.accountButtonContent}>
-                                <View style={styles.accountButtonTextContainer}>
-                                    <Text style={styles.accountButtonTitle}>Delete account and data</Text>
-                                    <Text style={styles.accountButtonSubtitle}>Permanent</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-                    </View>
-                </View>
+                    </>}
+                    {page === 'reminders' && <>
+                        <View style={styles.cardGroup}>
+                                {Platform.OS === 'android' && (
+                                    <>
+                                        <View style={[styles.settingRow, styles.groupItem]}>
+                                            <View style={styles.settingInfo}>
+                                                <Text style={styles.cardTitle}>Morning plan</Text>
+                                                <Text style={styles.cardDescription}>Your class schedule around {formatTime(notificationTime)} on teaching days.</Text>
+                                            </View>
+                                            <Switch
+                                                value={allowed && notificationEnabled}
+                                                disabled={savingPush}
+                                                onValueChange={v => setAndroidAlert('notificationEnabled', v)}
+                                                trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
+                                                thumbColor={allowed && notificationEnabled ? COLORS.primary : COLORS.textMuted}
+                                                accessibilityLabel="Morning plan notification"
+                                            />
+                                        </View>
+                                        <View style={styles.divider} />
+                                        <View style={[styles.settingRow, styles.groupItem]}>
+                                            <View style={styles.settingInfo}>
+                                                <Text style={styles.cardTitle}>Goal alerts</Text>
+                                                <Text style={styles.cardDescription}>A heads-up when a subject drops below its goal.</Text>
+                                            </View>
+                                            <Switch
+                                                value={allowed && smartAlertsEnabled}
+                                                disabled={savingPush}
+                                                onValueChange={v => setAndroidAlert('smartAlertsEnabled', v)}
+                                                trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
+                                                thumbColor={allowed && smartAlertsEnabled ? COLORS.primary : COLORS.textMuted}
+                                                accessibilityLabel="Goal alerts"
+                                            />
+                                        </View>
+                                    </>
+                                )}
 
-
-
-                {/* About Section */}
-                <View style={styles.aboutContainer}>
-                    <Text style={styles.appName}>Presence</Text>
-                    <Text style={styles.version}>
-                        v{APP_VERSION}{otaChannel ? ` · ${otaChannel}` : ''}
-                        {updatesMod?.isEnabled && updatesMod.runtimeVersion ? ` · ${updatesMod.runtimeVersion.slice(0, 8)} / ${updatesMod.updateId?.slice(0, 8) || 'built-in'}` : ''}
-                    </Text>
-                    <View style={styles.legalRow}>
-                        <TouchableOpacity onPress={() => setLegalDoc('terms')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                            <Text style={styles.legalLink}>Terms of Use</Text>
-                        </TouchableOpacity>
-                        <Text style={styles.legalDot}>·</Text>
-                        <TouchableOpacity onPress={() => setLegalDoc('privacy')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                            <Text style={styles.legalLink}>Privacy</Text>
-                        </TouchableOpacity>
-                        {Platform.OS !== 'web' && (
-                            <>
-                                <Text style={styles.legalDot}>·</Text>
-                                <TouchableOpacity onPress={handleCheckOtaUpdate} disabled={checkingOta} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                    <Text style={styles.legalLink}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
+                                {Platform.OS === 'web' && (
+                                    <>
+                                        <View style={[styles.settingRow, styles.groupItem]}>
+                                            <View style={styles.settingInfo}>
+                                                <Text style={styles.cardTitle}>Class guidance</Text>
+                                                <Text style={styles.cardDescription}>{savingPush ? 'Saving…' : webReminderEnabled ? 'On for this device. Timetable and attendance summaries help plan your alerts.' : 'Get reminders before class. This sends your timetable and attendance summary to Presence.'}</Text>
+                                            </View>
+                                            <Switch
+                                                accessibilityLabel="Class guidance" disabled={savingPush}
+                                                value={webReminderEnabled}
+                                                onValueChange={handleWebReminderToggle}
+                                                trackColor={{ false: COLORS.border, true: COLORS.primaryLight }}
+                                                thumbColor={webReminderEnabled ? COLORS.primary : COLORS.textMuted}
+                                            />
+                                        </View>
+                                    </>
+                                )}
+                        </View>
+                    </>}
+                    {page === 'privacy' && <>
+                        {circlesEnabled && <View style={styles.section}>
+                            <Text style={[styles.cardDescription, {marginHorizontal:20, marginBottom:16}]}>Pausing hides your class decisions and shared subjects from everyone. You can resume in Circles.</Text>
+                            <View style={styles.cardGroup}>
+                                <TouchableOpacity style={styles.groupItem} onPress={async () => {
+                                    try {
+                                        await AsyncStorage.setItem(pauseKey(state.userId),'1');
+                                        await retryPause(state.userId);
+                                        showAlert('Sharing paused', 'Resume in Circles when you choose.');
+                                    } catch {
+                                        showAlert('Pause not confirmed', 'Reconnect and check Circles. Friends may still see shared results.');
+                                    }
+                                }}>
+                                    <Text style={styles.linkText}>Pause sharing in all Circles</Text>
                                 </TouchableOpacity>
-                            </>
-                        )}
-                        {errorCrumbs.length > 0 && (
-                            <>
-                                <Text style={styles.legalDot}>·</Text>
-                                <TouchableOpacity onPress={handleViewDiagnostics} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                                    <Text style={styles.legalLink}>Diagnostics ({errorCrumbs.length})</Text>
-                                </TouchableOpacity>
-                            </>
-                        )}
-                    </View>
-                </View>
+                            </View>
+                        </View>}
+                    </>}
+                    {page === 'college' && <>
+                        <View style={styles.section}>
+                            <View style={styles.cardGroup}>
+                                <View style={[styles.settingRow, styles.groupItem, styles.primarySettingRow]}>
+                                    <View style={styles.settingInfo}>
+                                        <Text style={styles.cardTitle}>
+                                            {!state.settings?.erpConnected ? 'Not connected' : needsSignIn ? 'Sign in again' : 'Connected'}
+                                        </Text>
+                                        <Text style={styles.cardDescription}>
+                                            {state.erpRollNumber ? `${state.erpRollNumber}  ·  ` : ''}
+                                            Updated through {collegeLabel}
+                                            {state.erpSync?.lastGlobalSyncAt
+                                                ? `  ·  Synced ${formatRelativeTime(state.erpSync.lastGlobalSyncAt)}`
+                                                : ''}
+                                        </Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        style={[styles.syncButton, isErpSyncing && styles.syncingButton]}
+                                        onPress={() => triggerErpSync(true)}
+                                        disabled={isErpSyncing}
+                                    >
+                                        <Text style={styles.syncButtonText}>
+                                            {isErpSyncing ? 'Syncing' : 'Sync'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
 
+                                {needsSignIn && (
+                                    <>
+                                        <View style={styles.divider} />
+                                        <TouchableOpacity
+                                            style={styles.groupItem}
+                                            onPress={() => dispatch({ type: 'ERP_RECONNECT_OPEN' })}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Sign in again"
+                                        >
+                                            <Text style={[styles.linkText, { color: COLORS.primary }]}>Sign in again</Text>
+                                            <Text style={styles.chevron}>›</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+
+                                {!state.settings?.erpConnected && (
+                                    <>
+                                        <View style={styles.divider} />
+                                        <TouchableOpacity
+                                            style={styles.groupItem}
+                                            onPress={() => navigation.navigate('ERPConnect')}
+                                            accessibilityRole="button"
+                                            accessibilityLabel="Connect our college account"
+                                        >
+                                            <Text style={[styles.linkText, { color: COLORS.primary }]}>Connect our college account</Text>
+                                            <Text style={styles.chevron}>›</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+
+                                {state.settings?.erpConnected && (
+                                    <>
+                                        <View style={styles.divider} />
+                                        <TouchableOpacity
+                                            style={styles.groupItem}
+                                            onPress={() => {
+                                                showAlert(
+                                                    'Re-match subjects',
+                                                    'Pulls our subjects and the full day-by-day record again from scratch. Use it if something looks mismatched.',
+                                                    [
+                                                        { text: 'Cancel', style: 'cancel' },
+                                                        {
+                                                            text: 'Refresh',
+                                                            onPress: () => {
+                                                                rematchPendingRef.current = true;
+                                                                const cleared = state.subjects.map(s => ({ ...s, erpSubjectId: null }));
+                                                                dispatch({ type: 'SET_SUBJECTS', payload: cleared });
+                                                            }
+                                                        }
+                                                    ]
+                                                );
+                                            }}
+                                            disabled={isErpSyncing}
+                                        >
+                                            <Text style={[styles.linkText, { color: COLORS.primary }]}>Re-match subjects</Text>
+                                            <Text style={styles.chevron}>›</Text>
+                                        </TouchableOpacity>
+                                        <View style={styles.divider} />
+                                        <TouchableOpacity
+                                            style={styles.groupItem}
+                                            onPress={() => {
+                                                showAlert(
+                                                    'Disconnect our college account?',
+                                                    'Our numbers stay as they are, but they will stop updating until you connect again.',
+                                                    [
+                                                        { text: 'Cancel', style: 'cancel' },
+                                                        {
+                                                            text: 'Disconnect',
+                                                            style: 'destructive',
+                                                            onPress: async () => {
+                                                                await clearErpToken();
+                                                                dispatch({
+                                                                    type: 'UPDATE_SETTINGS',
+                                                                    payload: { erpConnected: false }
+                                                                });
+                                                                dispatch({ type: 'ERP_SESSION_RESTORED' });
+                                                                showAlert('Disconnected', 'Connect again any time from here.');
+                                                            }
+                                                        }
+                                                    ]
+                                                );
+                                            }}
+                                            disabled={isErpSyncing}
+                                        >
+                                            <Text style={[styles.linkText, { color: COLORS.dangerText }]}>Disconnect</Text>
+                                            <Text style={styles.chevron}>›</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+                            </View>
+                        </View>
+                    </>}
+                    {page === 'history' && <>
+                        <View style={styles.section}>
+                            <View style={styles.cardGroup}>
+                                <View style={[styles.groupItem, {flexDirection:'column',alignItems:'flex-start',gap:4}]}>
+                                    <Text style={styles.linkText}>Last checked · {state.settings?.lastErpCheck ? formatRelativeTime(state.settings.lastErpCheck) : '—'}</Text>
+                                    <Text style={styles.linkText}>College data · {state.settings?.lastErpSync ? formatRelativeTime(state.settings.lastErpSync) : '—'}</Text>
+                                </View>
+                                {(state.attendanceChanges || []).slice(0,5).map(({id,at,before,after}) => (
+                                    <View style={[styles.groupItem, {flexDirection:'column',alignItems:'flex-start',gap:4}]} key={at + id}>
+                                        <Text style={styles.cardTitle}>{state.subjects.find(s => s.id === id)?.name || 'Subject'} · {formatRelativeTime(at)}</Text>
+                                        <Text style={styles.linkText}>{before[0]}/{before[1]} → {after[0]}/{after[1]} · DL {before[2]} → {after[2]} · ML {before[3]} → {after[3]}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        </View>
+                    </>}
+                    {page === 'account' && <>
+                        <View style={styles.section}>
+                            <View style={styles.cardGroup}>
+                                <View style={[styles.settingRow, styles.groupItem]}>
+                                    <Text style={styles.settingLabel}>Name</Text>
+                                    {editingName ? (
+                                        <View style={styles.nameEditContainer}>
+                                            <TextInput
+                                                style={styles.nameInput}
+                                                value={tempName}
+                                                onChangeText={setTempName}
+                                                autoFocus
+                                                onBlur={handleSaveName}
+                                                onSubmitEditing={handleSaveName}
+                                            />
+                                            <TouchableOpacity style={styles.nameSaveButton} onPress={handleSaveName}>
+                                                <Text style={styles.saveButton}>Save</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    ) : (
+                                        <TouchableOpacity style={styles.nameDisplay} onPress={() => { setTempName(state.userName || ''); setEditingName(true); }}>
+                                            <Text style={styles.nameText}>{state.userName || 'Not set'}</Text>
+                                            <Text style={styles.editIcon}>Edit</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                                <View style={styles.divider} />
+                                {Platform.OS === 'web' && <>
+                                    <TouchableOpacity style={styles.groupItem} accessibilityRole="button" accessibilityLabel="Download attendance backup" onPress={() => {
+                                        try { downloadAttendanceBackup(state); }
+                                        catch { showAlert('Backup unavailable', 'The download could not start. Please try again before removing the Home Screen app.'); }
+                                    }}>
+                                        <View style={styles.settingInfo}>
+                                            <Text style={styles.cardTitle}>Download attendance backup</Text>
+                                            <Text style={styles.cardDescription}>Save your records and settings before reinstalling</Text>
+                                        </View>
+                                        <Text style={styles.chevron}>›</Text>
+                                    </TouchableOpacity>
+                                    <View style={styles.divider} />
+                                </>}
+                                <TouchableOpacity style={styles.groupItem} onPress={async () => {
+                                    try {
+                                        const removed = await withdrawLegacyResearch(apiCall);
+                                        showAlert('Research', removed ? 'Legacy contribution removed.' : 'No contribution ID on this device.');
+                                    } catch { showAlert('Removal pending', 'Connect and try again.'); }
+                                }}><Text style={{ color: COLORS.primary }}>Remove legacy research data</Text></TouchableOpacity>
+                                <View style={styles.divider} />
+                                <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+                                    <View style={styles.accountButtonContent}>
+                                        <View style={styles.accountButtonTextContainer}>
+                                            <Text style={styles.accountButtonTitle}>Log out</Text>
+                                            <Text style={styles.accountButtonSubtitle}>Keep your college account and synced records</Text>
+                                        </View>
+                                    </View>
+                                </TouchableOpacity>
+                                <View style={styles.divider} />
+                                <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
+                                    <View style={styles.accountButtonContent}>
+                                        <View style={styles.accountButtonTextContainer}>
+                                            <Text style={[styles.accountButtonTitle, {color:COLORS.danger}]}>Delete account and data</Text>
+                                            <Text style={styles.accountButtonSubtitle}>Permanent</Text>
+                                        </View>
+                                    </View>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </>}
+                    {page === 'about' && <>
+                        <View style={styles.aboutContainer}>
+                            <Text style={styles.appName}>Presence</Text>
+                            <Text style={styles.version}>
+                                v{APP_VERSION}{otaChannel ? ` · ${otaChannel}` : ''}
+                                {updatesMod?.isEnabled && updatesMod.runtimeVersion ? ` · ${updatesMod.runtimeVersion.slice(0, 8)} / ${updatesMod.updateId?.slice(0, 8) || 'built-in'}` : ''}
+                            </Text>
+                            <View style={styles.legalRow}>
+                                <TouchableOpacity onPress={() => setLegalDoc('terms')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                    <Text style={styles.legalLink}>Terms of Use</Text>
+                                </TouchableOpacity>
+                                <Text style={styles.legalDot}>·</Text>
+                                <TouchableOpacity onPress={() => setLegalDoc('privacy')} accessibilityRole="link" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                    <Text style={styles.legalLink}>Privacy</Text>
+                                </TouchableOpacity>
+                                    {Platform.OS !== 'web' && (
+                                    <>
+                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleCheckOtaUpdate} disabled={checkingOta} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                            <Text style={styles.legalLink}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+                                {errorCrumbs.length > 0 && (
+                                    <>
+                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleViewDiagnostics} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                            <Text style={styles.legalLink}>Diagnostics ({errorCrumbs.length})</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+                        </View>
+                                {Platform.OS !== 'web' && (
+                                    <>
+                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleCheckOtaUpdate} disabled={checkingOta} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                            <Text style={styles.legalLink}>{checkingOta ? 'Checking…' : 'Check updates'}</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+                                {errorCrumbs.length > 0 && (
+                                    <>
+                                        <TouchableOpacity style={{minHeight:48,justifyContent:'center'}} onPress={handleViewDiagnostics} accessibilityRole="button" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                                            <Text style={styles.legalLink}>Diagnostics ({errorCrumbs.length})</Text>
+                                        </TouchableOpacity>
+                                    </>
+                                )}
+                        </View>
+                    </>}
+                </View>
                 <LegalSheet doc={legalDoc} onClose={() => setLegalDoc(null)} />
             </TabScrollView>
 
@@ -819,8 +792,6 @@ const getStyles = () => StyleSheet.create({
     scrollView: { flex: 1 },
     scrollContent: { paddingTop: SPACING.md, paddingBottom: SPACING.xxl },
     section: { marginBottom: SPACING.lg },
-    sectionTitle: { fontSize: 17, fontWeight: '600', color: COLORS.textPrimary, letterSpacing: -0.3, paddingHorizontal: SPACING.screenPadding, marginBottom: SPACING.sm },
-    card: { backgroundColor: COLORS.cardBackground, marginHorizontal: SPACING.screenPadding, borderRadius: BORDER_RADIUS.lg, padding: SPACING.md, borderWidth: 1, borderColor: COLORS.border },
     cardGroup: { backgroundColor: COLORS.cardBackground, marginHorizontal: SPACING.screenPadding, borderRadius: BORDER_RADIUS.lg, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.border },
     groupItem: { minHeight: 60, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: SPACING.md },
     divider: { height: 1, backgroundColor: COLORS.border, marginLeft: SPACING.md },
@@ -846,12 +817,6 @@ const getStyles = () => StyleSheet.create({
     nameDisplay: { minHeight: Platform.OS === 'android' ? 48 : 44, flexDirection: 'row', alignItems: 'center' },
     nameText: { fontSize: FONT_SIZES.md, color: COLORS.textSecondary, marginRight: SPACING.sm },
     editIcon: { fontSize: 13, fontWeight: '600', color: COLORS.primary },
-    optionsRow: { flexDirection: 'row', backgroundColor: COLORS.inputBackground, borderRadius: BORDER_RADIUS.md, padding: 4 },
-    optionButton: { minHeight: Platform.OS === 'android' ? 48 : 44, flex: 1, paddingVertical: SPACING.sm, alignItems: 'center', borderRadius: BORDER_RADIUS.sm },
-    optionButtonActive: { backgroundColor: COLORS.primary },
-    optionText: { fontSize: FONT_SIZES.sm, fontWeight: '500', color: COLORS.textSecondary },
-    optionTextActive: { color: COLORS.textOnPrimary, fontWeight: '600' },
-    
     // Threshold UI Styles
     thresholdValueBox: {
         minHeight: Platform.OS === 'android' ? 48 : 44,
@@ -996,74 +961,6 @@ const getStyles = () => StyleSheet.create({
     customTargetName: { fontSize: FONT_SIZES.sm, color: COLORS.textPrimary, fontWeight: '500' },
     customTargetValue: { fontSize: FONT_SIZES.sm, color: COLORS.primary, fontWeight: '700' },
     optionsGroupSmall: { flexDirection: 'row', backgroundColor: COLORS.inputBackground, borderRadius: BORDER_RADIUS.md, padding: 4 },
-    smallOptionBtn: { minHeight: Platform.OS === 'android' ? 48 : 44, paddingVertical: 6, paddingHorizontal: 16, borderRadius: BORDER_RADIUS.sm, alignItems: 'center', justifyContent: 'center' },
-
-    // Palette Picker
-    paletteSection: {
-        padding: SPACING.md,
-        gap: SPACING.sm,
-    },
-    paletteSectionLabel: {
-        fontWeight: '600',
-        fontSize: FONT_SIZES.xs,
-        color: COLORS.textSecondary,
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
-        marginBottom: 4,
-    },
-    paletteGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: SPACING.sm,
-    },
-    paletteCard: {
-        // 46% rather than a third, so exactly two fit and a seventh wraps.
-        flexGrow: 1,
-        flexBasis: '46%',
-        padding: SPACING.sm + 2,
-        backgroundColor: COLORS.inputBackground,
-        borderRadius: BORDER_RADIUS.md,
-        borderWidth: 1,
-        borderColor: 'transparent',
-    },
-    paletteCardActive: {
-        borderColor: COLORS.primary,
-        backgroundColor: COLORS.primaryLight,
-    },
-    // The card's own background is the palette's canvas colour, with its two
-    // accents sitting on it — a miniature of the theme, not three dots.
-    paletteSwatches: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        height: 34,
-        paddingHorizontal: 9,
-        borderRadius: BORDER_RADIUS.sm,
-        borderWidth: 1,
-        borderColor: COLORS.borderSubtle,
-        marginBottom: SPACING.sm,
-    },
-    paletteDot: {
-        width: 14,
-        height: 14,
-        borderRadius: 7,
-        borderWidth: 1,
-        borderColor: 'rgba(0,0,0,0.08)',
-    },
-    paletteName: {
-        fontWeight: '600',
-        fontSize: FONT_SIZES.sm,
-        color: COLORS.textPrimary,
-    },
-    paletteNameActive: {
-        fontWeight: '700',
-    },
-    paletteDesc: {
-        fontWeight: '400',
-        fontSize: 10,
-        color: COLORS.textSecondary,
-        marginTop: 1,
-    },
     timePickerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: SPACING.md, paddingTop: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.border },
     timePickerLabel: { fontSize: FONT_SIZES.sm, color: COLORS.textSecondary },
     timeBadge: { minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center', backgroundColor: COLORS.primaryLight, paddingHorizontal: SPACING.md, paddingVertical: 6, borderRadius: BORDER_RADIUS.sm },

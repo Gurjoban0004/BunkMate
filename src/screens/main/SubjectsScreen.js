@@ -1,3 +1,4 @@
+import SectionTabs from '../../components/common/SectionTabs';
 import TabScrollView from '../../components/common/TabScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useState, useMemo, useCallback } from 'react';
@@ -159,25 +160,8 @@ const SubjectsScreen = ({ navigation }) => {
             >
                 {/* Same sheet of paper as Today — see PaperScreenHeader. */}
                 <PaperScreenHeader title="Subjects">
-                    <View style={styles.toggleContainer}>
-                        {[
-                            { key: 'list', label: 'List' },
-                            { key: 'calendar', label: 'Heatmap' },
-                        ].map(tab => (
-                            <TouchableOpacity
-                                key={tab.key}
-                                accessibilityRole="tab"
-                                accessibilityState={{ selected: viewMode === tab.key }}
-                                style={[styles.toggleTab, viewMode === tab.key && styles.toggleTabActive]}
-                                onPress={() => switchView(tab.key)}
-                                activeOpacity={0.8}
-                            >
-                                <Text style={[styles.toggleTabText, viewMode === tab.key && styles.toggleTabTextActive]}>
-                                    {tab.label}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
+                    <SectionTabs label="Subject view" top={6} value={viewMode} onChange={switchView}
+                        options={[[ 'list','List' ],[ 'calendar','Heatmap' ]]} />
                 </PaperScreenHeader>
 
                 {/* Overall Stats Card */}
@@ -285,14 +269,6 @@ const getStyles = () => StyleSheet.create({
     },
     scrollContent: {
         paddingBottom: SPACING.xxl,
-    },
-    toggleContainer: { flexDirection: 'row', backgroundColor: COLORS.inputBackground, borderRadius: 15, padding: 4, marginTop: 14 },
-    toggleTab: { flex: 1, minHeight: Platform.OS === 'android' ? 48 : 44, justifyContent: 'center', alignItems: 'center', borderRadius: 11 },
-    toggleTabActive: { backgroundColor: PAPER.surface },
-    toggleTabText: { fontWeight: '600', fontSize: 14, color: COLORS.textSecondary },
-    toggleTabTextActive: {
-        color: COLORS.textPrimary,
-        fontWeight: '700',
     },
     section: {
         marginTop: SPACING.lg,

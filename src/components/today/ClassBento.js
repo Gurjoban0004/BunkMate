@@ -59,7 +59,7 @@ export default function ClassBento({ classInfo, state, decision, variant = 'upco
         <TouchableOpacity
             style={[
                 styles.card,
-                { backgroundColor: PAPER.surface, borderColor: PAPER.line },
+                { backgroundColor: tint.bg },
                 done ? styles.cardDone : styles.cardTall,
                 wide && styles.cardWide,
             ]}
@@ -69,13 +69,13 @@ export default function ClassBento({ classInfo, state, decision, variant = 'upco
             accessibilityLabel={`${subjectName}, ${timeLabel}, ${displayPct}, ${footnote}`}
         >
             <Text style={[styles.time, { color: tint.ink }]} numberOfLines={1}>{timeLabel}</Text>
-            <Text style={[styles.name, { color: PAPER.ink }, done && styles.nameDone]} numberOfLines={2}>
+            <Text style={[styles.name, { color: tint.ink }, done && styles.nameDone]} numberOfLines={2}>
                 {shortSubjectName(subjectName)}
             </Text>
             {!done && !!room && <Text style={[styles.room, { color: tint.ink }]} numberOfLines={1}>{room}</Text>}
 
             <View style={[styles.bottom, done && styles.bottomDone]}>
-                <Text style={[styles.pct, TABULAR, { color: PAPER.ink }]}>{displayPct}</Text>
+                <Text style={[styles.pct, TABULAR, { color: tint.ink }]}>{displayPct}</Text>
                 <Text style={[styles.footnote, { color: resultInk }]}>{footnote}</Text>
             </View>
         </TouchableOpacity>
@@ -88,7 +88,7 @@ const getStyles = () => StyleSheet.create({
     // Two to a row, as in the replica's 2-column grid. `flex: 1` alone would
     // let three tiles share one row; a 45% basis is wider than a third, so the
     // third tile wraps, and flexGrow then fills the row it lands on.
-    card: { flexGrow: 1, flexBasis: '45%', padding: 14, borderRadius: 16, borderWidth: 1 },
+    card: { flexGrow: 1, flexBasis: '45%', padding: 14, borderRadius: 16 },
     cardTall: { minHeight: 128 },
     // History recedes by weight, not by hue — the day ahead stays the loudest
     // thing on the screen without a finished class changing colour.

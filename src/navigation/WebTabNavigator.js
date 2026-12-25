@@ -3,7 +3,7 @@ import { View, StyleSheet, Platform, Animated } from 'react-native';
 import useRouteTransition from '../hooks/useRouteTransition';
 import PresenceTabBar from '../components/ios/PresenceTabBar';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PUBLIC_TABS, webTabs, allowedWebTab, initialWebTab } from './webTabRouting';
+import { webTabs, allowedWebTab, initialWebTab } from './webTabRouting';
 
 // Screens (web builds resolve webScreens.web.js to split secondary routes)
 import {
@@ -32,9 +32,21 @@ import { ADMIN_AVAILABLE, AdminScreen, preloadAdminPanel } from './AdminTab';
 export default function WebTabNavigator() {
     const styles = getStyles();
     const insets = useSafeAreaInsets();
-    const { state: appState } = useApp();
+    const { state: appState, circlesEnabled } = useApp();
     const isAdmin = ADMIN_AVAILABLE && isAdminUser(appState);
-    const [currentTab, setCurrentTab] = useState(() => initialWebTab(window.location.search, isAdmin));
+    const [currentTab, setCurrentTab] = useState(() => initialWebTab(window.location.search, isAdmin, circlesEnabled));
+    const pendingTab = React.useRef(new URLSearchParams(window.location.search).get('tab') === 'Circles');
+    const pendingInvite = React.useRef(window.location.hash?.match(/^#join=([0-9A-F]{16})$/)?.[1]);
+    useEffect(() => {
+        if (!circlesEnabled || !(pendingInvite.current || pendingTab.current)) return;
+        pendingTab.current = false;
+        pendingInvite.current = null;
+        setCurrentTab('Circles');
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab','Circles');
+        url.hash = '';
+        window.history.replaceState({tab:'Circles',index:0},'',url);
+    },[circlesEnabled]);
     const urlParams = new URLSearchParams(window.location.search);
     const restoreCalendar = urlParams.get('section') === 'plan' || ['SkipPlan', 'SubjectPlanner'].includes(urlParams.get('screen'));
     const calendarRoute = { name: urlParams.get('screen') === 'SubjectPlanner' ? 'SubjectPlanner' : 'SkipPlan', params: { subjectId: urlParams.get('subject') || undefined, initialMode: urlParams.get('mode') === 'attend' ? 'attend' : 'skip' } };
@@ -65,7 +77,7 @@ export default function WebTabNavigator() {
             const handlePopState = (event) => {
                 const state = event.state;
                 if (state && state.tab && typeof state.index === 'number') {
-                    const tab = allowedWebTab(state.tab, isAdmin);
+                    const tab = allowedWebTab(state.tab, isAdmin, circlesEnabled);
                     setCurrentTab(tab);
                     setStacks(prev => {
                         const tabStack = prev[tab];
@@ -90,18 +102,18 @@ export default function WebTabNavigator() {
             };
 
             window.addEventListener('popstate', handlePopState);
-            const tab = initialWebTab(window.location.search, isAdmin);
+            const tab = initialWebTab(window.location.search, isAdmin, circlesEnabled);
             const params = new URLSearchParams(window.location.search);
             params.set('tab', tab);
             window.history.replaceState({ tab, index: stacks[tab].length - 1 }, '', `${window.location.pathname}?${params}`);
 
             return () => window.removeEventListener('popstate', handlePopState);
         }
-    }, [isAdmin]);
+    }, [isAdmin, circlesEnabled]);
 
     useEffect(() => {
-        if (!webTabs(isAdmin).includes(currentTab)) setCurrentTab('Today');
-    }, [isAdmin, currentTab]);
+        if (!webTabs(isAdmin, circlesEnabled).includes(currentTab)) setCurrentTab('Today');
+    }, [isAdmin, circlesEnabled, currentTab]);
 
     // Preload AdminScreen code chunk + dashboard metrics in the background on app open for admins.
     useEffect(() => {
@@ -120,8 +132,9 @@ export default function WebTabNavigator() {
 
     const mockNavigation = useMemo(() => ({
         navigate: (screenOrTabName, params = {}) => {
+            pendingTab.current = false;
             if (webTabs(true).includes(screenOrTabName)) {
-                if (allowedWebTab(screenOrTabName, isAdmin) !== screenOrTabName) return;
+                if (allowedWebTab(screenOrTabName, isAdmin, circlesEnabled) !== screenOrTabName) return;
                 if (screenOrTabName === 'Insights' && params.section === 'plan') {
                     setStacks(prev => ({ ...prev, Insights: [{ name: 'InsightsMain', params: {} }, { name: 'SkipPlan', params: { subjectId: params.subjectId } }] }));
                     setCurrentTab('Insights');
@@ -206,7 +219,7 @@ export default function WebTabNavigator() {
         },
         canGoBack: () => stacksRef.current[currentTabRef.current].length > 1,
         setOptions: () => { }, // no-op
-    }), [isAdmin]); // stack refs stay live; admin capability follows authenticated state
+    }), [isAdmin, circlesEnabled]); // stack refs stay live; admin capability follows authenticated state
 
     const renderScreen = () => {
         const props = {
@@ -226,8 +239,8 @@ export default function WebTabNavigator() {
             case 'EditSubjects': screen = <Suspense fallback={<BrandLoader />}><EditSubjectsScreen {...props} /></Suspense>; break;
             case 'ERPConnect': screen = <Suspense fallback={<BrandLoader />}><ERPConnectScreen {...props} /></Suspense>; break;
             case 'CirclesMain':
-                screen = webTabs(isAdmin).includes('Circles') && <Suspense fallback={<BrandLoader />}>
-                    <CirclesScreen {...props} preview={!PUBLIC_TABS.includes('Circles')} />
+                screen = webTabs(isAdmin, circlesEnabled).includes('Circles') && <Suspense fallback={<BrandLoader />}>
+                    <CirclesScreen {...props} preview={!circlesEnabled} />
                 </Suspense>;
                 break;
             case 'InsightsMain': screen = <Suspense fallback={<BrandLoader />}><InsightsScreen {...props} /></Suspense>; break;
@@ -252,7 +265,7 @@ export default function WebTabNavigator() {
                 </SafeAreaInsetsContext.Provider>
             </Animated.View>
 
-            <PresenceTabBar tabs={webTabs(isAdmin)} activeTab={currentTab} onSelect={(tab) => mockNavigation.navigate(tab)} />
+            <PresenceTabBar tabs={webTabs(isAdmin, circlesEnabled)} activeTab={currentTab} onSelect={(tab) => mockNavigation.navigate(tab)} />
         </View>
     );
 }

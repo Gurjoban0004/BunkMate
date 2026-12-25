@@ -1,3 +1,4 @@
+import SectionTabs from '../../components/common/SectionTabs';
 import TabScrollView from '../../components/common/TabScrollView';
 /**
  * InsightsScreen — ERP intelligence dashboard + End Game calculator.
@@ -104,24 +105,8 @@ export default function InsightsScreen({ route, navigation }) {
                         : null}
                 >
                     {state.subjects.length > 0 && (
-                        <View style={styles.tabBar}>
-                            {TABS.map((t) => {
-                                const on = activeTab === t.key;
-                                return (
-                                    <TouchableOpacity
-                                        key={t.key}
-                                        style={[styles.tab, on && styles.tabActive]}
-                                        onPress={() => { triggerHaptic('selection'); setActiveTab(t.key); }}
-                                        activeOpacity={0.8}
-                                        accessibilityRole="tab"
-                                        accessibilityState={{ selected: on }}
-                                        aria-selected={on}
-                                    >
-                                        <Text style={[styles.tabText, on && styles.tabTextActive]}>{t.label}</Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </View>
+                        <SectionTabs label="Insights" top={8} options={TABS.map(t => [t.key,t.label])}
+                            value={activeTab} onChange={tab => {triggerHaptic('selection');setActiveTab(tab);}} />
                     )}
                 </PaperScreenHeader>
 
@@ -496,11 +481,6 @@ const getStyles = () => StyleSheet.create({
     container: { flex: 1, backgroundColor: PAPER.background },
     scrollContent: { paddingBottom: SPACING.xxl },
 
-    tabBar: { flexDirection: 'row', marginTop: 14, backgroundColor: COLORS.inputBackground, borderRadius: 15, padding: 4 },
-    tab: { flex: 1, minHeight: 48, justifyContent: 'center', paddingVertical: 6, alignItems: 'center', borderRadius: 11 },
-    tabActive: { backgroundColor: PAPER.surface },
-    tabText: { fontSize: 13, textAlign: 'center', fontWeight: '600', color: COLORS.textSecondary },
-    tabTextActive: { color: COLORS.textPrimary, fontWeight: '700' },
 
 
     // Sections

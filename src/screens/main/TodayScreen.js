@@ -25,7 +25,6 @@ import AnnouncementBanner from '../../components/today/AnnouncementBanner';
 import ReminderOffer from '../../components/today/ReminderOffer';
 import ApkUpdateBanner from '../../components/today/ApkUpdateBanner';
 import ReconnectCard from '../../components/today/ReconnectCard';
-import { circlesEnabled } from '../../services/circles';
 import QuickAnswerCard from '../../components/planner/QuickAnswerCard';
 import ErpWelcomeCard from '../../components/today/ErpWelcomeCard';
 import { BannerHost } from '../../components/today/BannerSlot';
@@ -34,7 +33,7 @@ import { showAlert } from '../../utils/alert';
 const TodayScreen = ({ navigation }) => {
     const styles = getStyles();
     const {
-        state, dispatch, triggerErpSync, isErpSyncing, erpLastGlobalSyncAt, erpChangedSubjectIds,
+        state, circlesEnabled, dispatch, triggerErpSync, isErpSyncing, erpLastGlobalSyncAt, erpChangedSubjectIds,
     } = useApp();
     const [manualRefreshing, setManualRefreshing] = useState(false);
     const [currentTime, setCurrentTime] = useState(() => (state.devDate ? new Date(state.devDate) : new Date()));

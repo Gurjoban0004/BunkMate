@@ -10,7 +10,6 @@ import SubjectPlannerScreen from '../screens/main/SubjectPlannerScreen';
 import SettingsScreen from '../screens/main/SettingsScreen';
 import EditTimetableScreen from '../screens/main/EditTimetableScreen';
 import EditSubjectsScreen from '../screens/main/EditSubjectsScreen';
-import { circlesEnabled } from '../services/circles';
 import CirclesScreen from '../screens/main/CirclesScreen';
 import InsightsScreen from '../screens/main/InsightsScreen';
 import SkipPlanScreen from '../screens/main/SkipPlanScreen';
@@ -127,7 +126,7 @@ function AnimatedTabButton({ children, style, onPress, onLongPress, ...rest }) {
 }
 
 export default function TabNavigator() {
-    const { state } = useApp();
+    const { state, circlesEnabled } = useApp();
     const isAdmin = isAdminUser(state);
     const insets = useSafeAreaInsets();
 

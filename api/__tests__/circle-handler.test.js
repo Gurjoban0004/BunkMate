@@ -43,3 +43,28 @@ test('the release switch stops projections, and access check errors fail closed'
     expect((await send('list')).code).toBe(503);
     expect(mockRun).not.toHaveBeenCalled();
 });
+
+test('pilot checks sealed identity, single admin, exclusions and emergency freeze',async () => {
+    const {CIRCLES_PILOT_ROLLS,ADMIN_ROLL_NUMBERS} = process.env;
+    try {
+        process.env.CIRCLES_PILOT_ROLLS = '9000000011';
+        process.env.ADMIN_ROLL_NUMBERS = '9000000022';
+        for (const rollNumber of ['9000000011','9000000022','9000000033']) {
+            mockSession.mockReturnValue({...session,rollNumber});
+            const allowed = rollNumber !== '9000000033';
+            expect((await send('access')).body).toEqual({allowed});
+            expect((await send('subjects')).code).toBe(allowed?200:503);
+        }
+        mockSession.mockReturnValue({...session,rollNumber:'9000000022'});
+        process.env.CIRCLES_PILOT_ROLLS = 'invalid';
+        expect((await send('access')).body.allowed).toBe(false);
+        process.env.CIRCLES_PILOT_ROLLS = '9000000011';
+        process.env.CIRCLES_ENABLED = 'false';
+        expect((await send('access')).body.allowed).toBe(false);
+    } finally {
+        for (const [key,value] of Object.entries({CIRCLES_PILOT_ROLLS,ADMIN_ROLL_NUMBERS})) {
+            if(value===undefined) delete process.env[key];
+            else process.env[key]=value;
+        }
+    }
+});

@@ -40,7 +40,7 @@ test('a visible comparison is cleared on loss of connectivity',async () => {
         rows:[{id:'1',alias:'Jay',mine:true,verdict:'safe'},{id:'2',alias:'Amar',verdict:'attend'}],
     });
     const ui = render(page());
-    fireEvent.press(await ui.findByText('Open Circle'));
+    fireEvent.press(await ui.findByText('Lunch'));
     await ui.findByText('Attend together');
     expect(ui.getAllByText('Amar').length).toBeGreaterThan(0);
     mockState = {...mockState,isOnline:false};
@@ -54,7 +54,14 @@ test('admin sample controls stay local and pause both groups', () => {
         <CirclesScreen preview />
     </SafeAreaInsetsContext.Provider>);
     const press = text => fireEvent.press(ui.getByText(text));
-    expect(ui.getByText('Simran')).toBeTruthy();
+    fireEvent.press(ui.getByRole('button',{name:'View Simran’s subjects'}));
+    expect(ui.getByText('Across 5 shared subjects')).toBeTruthy();
+    expect(ui.queryByText('Computer Networks')).toBeNull();
+    fireEvent.press(ui.getByRole('button',{name:'Go back'}));
+    fireEvent.press(ui.getByRole('button',{name:'View Arsh’s subjects'}));
+    expect(ui.getByText('Across 6 shared subjects')).toBeTruthy();
+    expect(ui.getByText('Computer Networks')).toBeTruthy();
+    fireEvent.press(ui.getByRole('button',{name:'Go back'}));
     press('Lab duo');
     expect(ui.queryByText('Simran')).toBeNull();
     press(/Next option/);
@@ -66,7 +73,7 @@ test('admin sample controls stay local and pause both groups', () => {
     press('Pause all sharing');
     expect(ui.queryByText('Arsh')).toBeNull();
     press('Resume sharing');
-    expect(ui.getByText('Arsh')).toBeTruthy();
+    expect(ui.getByRole('button',{name:'View Arsh’s subjects'})).toBeTruthy();
     expect(circleRequest).not.toHaveBeenCalled();
 });
 
@@ -82,4 +89,25 @@ test('preview preserves hidden numbers and keeps votes scoped to a class', () =>
     fireEvent.press(ui.getByText(/ADI ·/));
     expect(ui.getByRole('button',{name:'Attending'}).props.accessibilityState.selected).toBe(true);
     expect(circleRequest).not.toHaveBeenCalled();
+});
+
+test('friend attendance is fetched only on tap and disappears offline', async () => {
+    const circle = {id:'c', count:2, name:'Study group', color:'mint'};
+    circleRequest.mockImplementation(async action => {
+        if (action === 'list') return {circles:[circle]};
+        if (action === 'subjects') return {subjects:[{code:'BIO111',name:'Biology',attended:8,delivered:10}]};
+        return {...circle,sharing:minimal,events:[],rows:[
+            {id:'1',alias:'Jay',mine:true,verdict:'unknown'},{id:'2',alias:'Amar',verdict:'unknown'},
+        ]};
+    });
+    const ui = render(page());
+    fireEvent.press(await ui.findByText('Study group'));
+    const friend = await ui.findByRole('button',{name:'View Amar’s subjects'});
+    expect(circleRequest).not.toHaveBeenCalledWith('subjects',expect.anything());
+    fireEvent.press(friend);
+    await ui.findByText('Biology');
+    expect(circleRequest).toHaveBeenCalledWith('subjects',{id:'c',member:'2'});
+    mockState = {...mockState,isOnline:false};
+    ui.rerender(page());
+    expect(ui.queryByText('Biology')).toBeNull();
 });

@@ -154,3 +154,42 @@ test('a previous Friday with no mark uses up the remaining margin before Thursda
     }
     expect((await view(a)).ranges.map(r => r.verdict)).toEqual(['attend','attend']);
 });
+
+test('friend subjects require opt-in and project only explicitly selected totals', async () => {
+    await duo();
+    const member = (await view(a)).rows[1].id;
+    const read = () => call(a,'subjects',{member});
+    expect(await read()).toEqual({subjects:[]});
+    await expect(call(a,'subjects',{member:b})).rejects.toThrow();
+    await expect(call(c,'subjects',{member})).rejects.toThrow();
+    const path = 'admin/activity/attendanceCache/'+b;
+    const other = { code:'BIO111', name:'Biology', attended:11, delivered:13 };
+    docs.set(path,{...cache,subjects:[cache.subjects[0],{...other,teacher:'private'}, {...other,code:'NEW111'}]});
+    const sharing = {published:[code,other.code],hidden:[code]};
+    await expect(call(b,'sharing',{sharing})).rejects.toThrow();
+    await call(b,'sharing',{sharing,revision:(await view(b)).revision});
+    expect(await read()).toEqual({subjects:[other],cachedAt:now});
+    expect(await call(a,'subjects',{member},now+86400000)).toEqual({subjects:[]});
+    for (const who of [a,b]) {
+        await call(who,'pause',{paused:true});
+        expect(await read()).toEqual({subjects:[]});
+        await call(who,'pause',{paused:false});
+    }
+    docs.set('admin/revokedUsers/items/'+b,{});
+    await expect(read()).rejects.toThrow();
+    await call(a,'remove',{member});
+    await expect(read()).rejects.toThrow();
+});
+test('an expanded audience invalidates previous subject consent and stale settings',async () => {
+    await duo();
+    const initial = await view(a);
+    const member = initial.rows[1].id;
+    const grant = {sharing:{hidden:[],published:[code]},revision:initial.revision};
+    await call(b,'sharing',grant);
+    expect((await call(a,'subjects',{member})).subjects).toHaveLength(1);
+    await request(c,'C');
+    const pending = (await view(a)).pending.id;
+    for (const who of [a,b]) await call(who,'approve',{member:pending});
+    await expect(call(b,'sharing',grant)).rejects.toThrow();
+    expect(await call(c,'subjects',{member})).toEqual({subjects:[]});
+});

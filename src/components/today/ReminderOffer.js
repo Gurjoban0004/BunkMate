@@ -35,7 +35,7 @@ export default function ReminderOffer({ navigation }) {
         <View style={{ flexDirection: 'row', gap: 24, flexWrap: 'wrap' }}>
             {['Choose alerts', 'Not now'].map((label, index) =>
                 <TouchableOpacity key={label} accessibilityRole="button" style={{ minHeight: 48, justifyContent: 'center' }}
-                    onPress={() => { dismiss(); if (!index) navigation.navigate('Settings'); }}>
+                    onPress={() => { dismiss(); if (!index) navigation.navigate('Settings', { section: 'reminders' }); }}>
                     <Text style={{ color: index ? PAPER.muted : PAPER.ink, fontSize: 15, fontWeight: index ? '400' : '700' }}>{label}</Text>
                 </TouchableOpacity>)}
         </View>

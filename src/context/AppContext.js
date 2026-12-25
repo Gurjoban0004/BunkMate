@@ -1,14 +1,14 @@
 import { activateG4Timetable, timetableFingerprint, isG4PortalGroup } from '../utils/cohortTimetable';
 import React, { createContext, useContext, useReducer, useEffect, useState, useRef, useCallback } from 'react';
 import { initNetworkListener, onNetworkStatusChange } from '../utils/firebaseHelpers';
-import { circlesEnabled, retryPause } from '../services/circles';
+import { circleRequest, retryPause } from '../services/circles';
 import { loadLocalState, loadCloudState, saveAppState } from '../storage/storage';
 import { logger } from '../utils/logger';
 import { COLORS as THEME_COLORS } from '../theme/theme';
 import { useErpAutoSync } from '../hooks/useErpAutoSync';
 import { getErpToken } from '../storage/erpTokenStorage';
 import { erpCheckSession } from '../services/erpService';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { syncWebPushProfile } from '../utils/webPush';
 
 const AppContext = createContext();
@@ -605,11 +605,25 @@ export function AppProvider({ children }) {
         };
     }, [safeDispatch]);
 
+    // Never persist a pilot grant in the synced profile. The server authorizes each operation.
+    const account = state.isAuthenticated && state.settings?.erpConnected
+        ? String(state.erpRollNumber || state.userId || '') : '';
+    const [pilot, setPilot] = useState(null);
     useEffect(() => {
-        if (circlesEnabled && state.isAuthenticated && state.isOnline !== false) {
-            retryPause(state.userId).catch(() => {});
-        }
-    }, [state.isOnline, state.isAuthenticated, state.userId]);
+        if (!account) { setPilot(null); return; }
+        if (state.isOnline === false) return;
+        let active = true;
+        const check = async () => {
+            try {
+                await retryPause(state.userId);
+                const result = await circleRequest('access');
+                if (active) setPilot(result.allowed === true ? account : null);
+            } catch { /* A transient failure must not unlock a new account. */ }
+        };
+        check();
+        const sub = AppState.addEventListener('change', s => { if (s === 'active') check(); });
+        return () => { active = false; sub.remove(); };
+    }, [account, state.userId, state.isOnline, state.erpSessionExpired]);
 
     // ─── AUTO-SAVE ───────────────────────────────────────────────
     const isFirstRender = useRef(true);
@@ -673,6 +687,7 @@ export function AppProvider({ children }) {
                 dispatch: safeDispatch,
                 isLoading,
                 userId: state.userId,
+                circlesEnabled: !!account && pilot === account,
                 triggerErpSync,
                 isErpSyncing,
                 erpLastSynced,
