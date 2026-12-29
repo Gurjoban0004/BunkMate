@@ -155,7 +155,7 @@ export default function TabNavigator() {
         >
             <Tab.Screen name="Today" component={TodayStackScreen} />
             <Tab.Screen name="Subjects" component={SubjectsStackScreen} />
-            {(circlesEnabled || isAdmin) && <Tab.Screen name="Circles" component={circlesEnabled ? CirclesScreen : AdminCirclePreview} />}
+            {(circlesEnabled || isAdmin) && <Tab.Screen name="Circles" component={AdminCirclePreview} />}
             <Tab.Screen name="Insights" component={InsightsStackScreen} />
             {ADMIN_AVAILABLE && isAdmin && <Tab.Screen name="Admin" component={AdminStackScreen} />}
         </Tab.Navigator>

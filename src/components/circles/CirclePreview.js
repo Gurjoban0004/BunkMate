@@ -12,7 +12,6 @@ import {
     CircleIconButton,
     CircleSwitcher,
     Comparison,
-    Note,
     PollDock,
     ToastPill,
 } from './CircleViews';
@@ -306,7 +305,7 @@ export default function CirclePreview({ exit }) {
 
     const dockBottomPadding =
         Platform.OS === 'web'
-            ? 'calc(var(--tabbar-height, 60px) + var(--tabbar-inset-bottom, 16px) + 10px)'
+            ? 'calc(var(--tabbar-height, 60px) + var(--tabbar-inset-bottom, 16px) + 12px)'
             : Platform.OS === 'ios'
                 ? tabBarHeight + 10
                 : 10;
@@ -320,16 +319,9 @@ export default function CirclePreview({ exit }) {
             >
                 <View style={styles.content}>
                     <View style={styles.headerRow}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            {exit && (
-                                <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={exit} hitSlop={8}>
-                                    <Text style={[GROTESK_FONT.semibold, { fontSize: 13, color: PAPER.muted }]}>‹</Text>
-                                </Pressable>
-                            )}
-                            <Text accessibilityRole="header" style={[styles.headerTitle, { color: PAPER.ink }]}>
-                                Circles
-                            </Text>
-                        </View>
+                        <Text accessibilityRole="header" style={[styles.headerTitle, { color: PAPER.ink }]}>
+                            Circles
+                        </Text>
                         <View style={styles.headerActions}>
                             <CircleIconButton
                                 icon="plus"
@@ -389,8 +381,6 @@ export default function CirclePreview({ exit }) {
                                 onOpenMember={(id) => openPerson(id)}
                                 onOpenPrivacy={() => setPrivacyOpen(true)}
                             />
-
-                            <Note>Sample preview — choices reset when you leave.</Note>
                         </>
                     )}
                 </View>
@@ -399,7 +389,6 @@ export default function CirclePreview({ exit }) {
             {!paused && (
                 <PollDock
                     vote={votes[eventId] || 'Undecided'}
-                    eventLabel={currentEventObj?.label || currentEventObj?.code || ''}
                     onVote={handleVote}
                     supportsNotes={false}
                     bottomPadding={dockBottomPadding}
@@ -409,7 +398,7 @@ export default function CirclePreview({ exit }) {
             <ToastPill
                 message={toastState.message}
                 onUndo={toastState.onUndo}
-                bottomOffset={Platform.OS === 'web' ? (paused ? 102 : 174) : paused ? 20 : 96}
+                bottomOffset={Platform.OS === 'web' ? (paused ? 102 : 142) : paused ? 20 : 72}
             />
 
             <PrivacySheet

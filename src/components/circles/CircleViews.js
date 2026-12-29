@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+    Animated,
     Platform,
     Pressable,
     ScrollView,
     StyleSheet,
-    Switch,
     Text,
     TextInput,
     useWindowDimensions,
@@ -373,38 +373,16 @@ const styles = StyleSheet.create({
         borderRightColor: 'transparent',
     },
 
-    // Floating Ivory Poll Dock
+    // Sleek Slim Pill Poll Dock
     pollDockOuter: {
         paddingHorizontal: 17,
-        paddingTop: 6,
+        paddingTop: 8,
+        gap: 7,
     },
-    pollDockCard: {
+    dockRow: {
         width: '100%',
         maxWidth: 600,
         alignSelf: 'center',
-        borderRadius: 20,
-        borderWidth: 1,
-        padding: 6,
-        gap: 6,
-    },
-    pollDockHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 8,
-        paddingTop: 2,
-    },
-    pollDockHeading: {
-        ...GROTESK_FONT.semibold,
-        fontSize: 11.5,
-        lineHeight: 15,
-    },
-    pollDockState: {
-        ...GROTESK_FONT.bold,
-        fontSize: 11.5,
-        lineHeight: 15,
-    },
-    dockRow: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 7,
@@ -412,28 +390,40 @@ const styles = StyleSheet.create({
     voteTrack: {
         flex: 1,
         flexDirection: 'row',
-        gap: 3,
+        gap: 2,
         padding: 3,
-        borderRadius: 14,
+        borderRadius: 999,
     },
     voteBtn: {
         flex: 1,
-        minHeight: Platform.OS === 'android' ? 42 : 38,
-        borderRadius: 11,
-        flexDirection: 'row',
+        minHeight: Platform.OS === 'android' ? 42 : 36,
+        borderRadius: 999,
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 6,
         paddingHorizontal: 6,
     },
-    voteBtnDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 999,
-    },
     voteBtnText: {
-        fontSize: 12.5,
+        fontSize: 12,
         lineHeight: 16,
+    },
+
+    // Custom iOS-style switch (no ugly RN-Web teal Material thumb)
+    iosSwitch: {
+        width: 44,
+        height: 26,
+        borderRadius: 999,
+        padding: 2,
+        justifyContent: 'center',
+        flexShrink: 0,
+    },
+    iosSwitchThumb: {
+        width: 22,
+        height: 22,
+        borderRadius: 999,
+        backgroundColor: '#ffffff',
+        ...(Platform.OS === 'web'
+            ? { boxShadow: '0px 1px 3px rgba(0,0,0,0.22)' }
+            : { shadowColor: '#000000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.22, shadowRadius: 2, elevation: 2 }),
     },
     noteTrigger: {
         minHeight: Platform.OS === 'android' ? 42 : 38,
@@ -617,19 +607,47 @@ export function CircleSwitcher({ circles, selectedId, onSelect }) {
 }
 
 export function Toggle({ label, value, change, first = false }) {
+    const on = !!value;
+    const anim = useRef(new Animated.Value(on ? 1 : 0)).current;
+    useEffect(() => {
+        Animated.spring(anim, {
+            toValue: on ? 1 : 0,
+            damping: 20,
+            stiffness: 320,
+            mass: 0.7,
+            useNativeDriver: true,
+        }).start();
+    }, [on, anim]);
+
+    const thumbX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, 18] });
+
     return (
         <View style={[styles.row, !first && styles.rule, { minHeight: minTouch, borderColor: PAPER.sep, paddingHorizontal: 14, paddingVertical: 8 }]}>
             <Text style={[GROTESK_FONT.semibold, { flex: 1, color: PAPER.ink, fontSize: 13.5, lineHeight: 18 }]}>{label}</Text>
-            <Switch
+            <Pressable
+                accessibilityRole="switch"
                 accessibilityLabel={label}
-                value={!!value}
-                onValueChange={(next) => {
+                accessibilityState={{ checked: on }}
+                hitSlop={6}
+                onPress={() => {
                     triggerHaptic('light');
-                    change(next);
+                    change(!on);
                 }}
-                trackColor={{ false: PAPER.sepStrong, true: PAPER.safe }}
-                thumbColor="#ffffff"
-            />
+                style={[
+                    styles.iosSwitch,
+                    { backgroundColor: on ? PAPER.ink : PAPER.sepStrong },
+                ]}
+            >
+                <Animated.View
+                    style={[
+                        styles.iosSwitchThumb,
+                        {
+                            backgroundColor: PAPER.isDark && on ? PAPER.canvas : '#ffffff',
+                            transform: [{ translateX: thumbX }],
+                        },
+                    ]}
+                />
+            </Pressable>
         </View>
     );
 }
@@ -921,12 +939,11 @@ export function Member({ row, myProjected, onPress, first = false, largeText = f
 export function PollDock({
     vote,
     onVote,
-    eventLabel = '',
     disabled,
     supportsNotes = false,
     note = '',
     onSelectNote,
-    bottomPadding = 10,
+    bottomPadding = 12,
 }) {
     const [noteOpen, setNoteOpen] = useState(false);
     const currentVote = vote || 'Undecided';
@@ -935,13 +952,6 @@ export function PollDock({
         ['In', 'Skip'],
         ['Undecided', 'Unsure'],
     ];
-
-    const stateColor =
-        currentVote === 'Attending'
-            ? PAPER.safe
-            : currentVote === 'In'
-                ? PAPER.skip
-                : PAPER.muted;
 
     return (
         <View
@@ -953,184 +963,131 @@ export function PollDock({
                 },
             ]}
         >
-            <View
-                style={[
-                    styles.pollDockCard,
-                    PAPER.isDark ? null : SHADOWS.medium,
-                    {
-                        backgroundColor: PAPER.surface,
-                        borderColor: PAPER.cardBorder || PAPER.line,
-                    },
-                ]}
-            >
-                <View style={styles.pollDockHeader}>
-                    <Text style={[styles.pollDockHeading, { color: PAPER.muted }]} numberOfLines={1}>
-                        Your vote{eventLabel ? ` · ${eventLabel}` : ''}
-                    </Text>
-                    <Text style={[styles.pollDockState, { color: stateColor }]}>
-                        {voteWord(currentVote)}
-                    </Text>
-                </View>
-
-                <View style={styles.dockRow}>
-                    <View style={[styles.voteTrack, { backgroundColor: PAPER.inset }]}>
-                        {options.map(([val, lbl]) => {
-                            const selected = currentVote === val;
-                            let bg = 'transparent';
-                            let fg = PAPER.muted;
-                            let dotCol =
-                                val === 'Attending'
-                                    ? PAPER.safe
-                                    : val === 'In'
-                                        ? PAPER.skip
-                                        : PAPER.sepStrong;
-
-                            if (selected) {
-                                if (val === 'Attending') {
-                                    bg = PAPER.safe;
-                                    fg = PAPER.isDark ? '#052016' : '#ffffff';
-                                } else if (val === 'In') {
-                                    bg = PAPER.skip;
-                                    fg = PAPER.skipInk;
-                                } else {
-                                    bg = PAPER.anchor;
-                                    fg = PAPER.anchorInk;
-                                }
+            <View style={styles.dockRow}>
+                <View style={[styles.voteTrack, { backgroundColor: PAPER.inset }]}>
+                    {options.map(([val, lbl]) => {
+                        const selected = currentVote === val;
+                        let bg = 'transparent';
+                        let fg = PAPER.muted;
+                        if (selected) {
+                            if (val === 'Attending') {
+                                bg = PAPER.safe;
+                                fg = PAPER.isDark ? '#052016' : '#ffffff';
+                            } else if (val === 'In') {
+                                bg = PAPER.skip;
+                                fg = PAPER.skipInk;
+                            } else {
+                                bg = PAPER.ink;
+                                fg = PAPER.canvas;
                             }
-                            return (
-                                <Pressable
-                                    key={val}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`Vote ${lbl}`}
-                                    accessibilityState={{ selected, disabled: !!disabled }}
-                                    disabled={disabled}
-                                    onPress={() => {
-                                        triggerHaptic('light');
-                                        onVote?.(val);
-                                    }}
-                                    style={({ pressed }) => [
-                                        styles.voteBtn,
-                                        {
-                                            backgroundColor: bg,
-                                            opacity: disabled ? 0.55 : pressed ? 0.84 : 1,
-                                        },
-                                    ]}
-                                >
-                                    {selected ? (
-                                        <Svg
-                                            width={12}
-                                            height={12}
-                                            viewBox="0 0 16 16"
-                                            fill="none"
-                                            stroke={fg}
-                                            strokeWidth={2.2}
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            aria-hidden
-                                        >
-                                            {val === 'Attending' ? (
-                                                <Path d="M3.5 8.5l3 3 6-6.5" />
-                                            ) : val === 'In' ? (
-                                                <Path d="M4 8h8M9 4.5L12.5 8 9 11.5" />
-                                            ) : (
-                                                <Path d="M4.5 8h7" />
-                                            )}
-                                        </Svg>
-                                    ) : (
-                                        <View style={[styles.voteBtnDot, { backgroundColor: dotCol }]} />
-                                    )}
-                                    <Text
-                                        style={[
-                                            styles.voteBtnText,
-                                            selected ? GROTESK_FONT.bold : GROTESK_FONT.semibold,
-                                            { color: fg },
-                                        ]}
-                                    >
-                                        {lbl}
-                                    </Text>
-                                </Pressable>
-                            );
-                        })}
-                    </View>
-
-                    {supportsNotes && (
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{ expanded: noteOpen }}
-                            onPress={() => {
-                                triggerHaptic('light');
-                                setNoteOpen((o) => !o);
-                            }}
-                            style={[
-                                styles.noteTrigger,
-                                {
-                                    borderColor: note ? PAPER.skip : PAPER.sepStrong,
-                                    backgroundColor: note ? PAPER.skipBg : PAPER.surface,
-                                },
-                            ]}
-                        >
-                            <Text
-                                numberOfLines={1}
-                                style={[
-                                    GROTESK_FONT.semibold,
-                                    { fontSize: 11.5, color: note ? PAPER.skip : PAPER.ink },
-                                ]}
-                            >
-                                {note || '+ Note'}
-                            </Text>
-                        </Pressable>
-                    )}
-                </View>
-
-                {supportsNotes && noteOpen && (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
-                        {QUICK_NOTES.map((s) => {
-                            const active = note === s;
-                            return (
-                                <Pressable
-                                    key={s}
-                                    accessibilityRole="button"
-                                    accessibilityState={{ selected: active }}
-                                    onPress={() => {
-                                        triggerHaptic('light');
-                                        onSelectNote?.(active ? '' : s);
-                                        setNoteOpen(false);
-                                    }}
-                                    style={[
-                                        styles.quickStatusChip,
-                                        {
-                                            borderColor: active ? PAPER.skip : PAPER.sep,
-                                            backgroundColor: active ? PAPER.skipBg : PAPER.surface,
-                                        },
-                                    ]}
-                                >
-                                    <Text
-                                        style={[
-                                            GROTESK_FONT.semibold,
-                                            { fontSize: 11, color: active ? PAPER.skip : PAPER.muted },
-                                        ]}
-                                    >
-                                        {s}
-                                    </Text>
-                                </Pressable>
-                            );
-                        })}
-                        {!!note && (
+                        }
+                        return (
                             <Pressable
+                                key={val}
                                 accessibilityRole="button"
+                                accessibilityLabel={`Vote ${lbl}`}
+                                accessibilityState={{ selected, disabled: !!disabled }}
+                                disabled={disabled}
                                 onPress={() => {
                                     triggerHaptic('light');
-                                    onSelectNote?.('');
-                                    setNoteOpen(false);
+                                    onVote?.(val);
                                 }}
-                                style={[styles.quickStatusChip, { borderColor: PAPER.sep, backgroundColor: PAPER.surface }]}
+                                style={({ pressed }) => [
+                                    styles.voteBtn,
+                                    { backgroundColor: bg, opacity: disabled ? 0.55 : pressed ? 0.84 : 1 },
+                                ]}
                             >
-                                <Text style={[GROTESK_FONT.semibold, { fontSize: 11, color: PAPER.muted }]}>Clear</Text>
+                                <Text
+                                    style={[
+                                        styles.voteBtnText,
+                                        selected ? GROTESK_FONT.bold : GROTESK_FONT.semibold,
+                                        { color: fg },
+                                    ]}
+                                >
+                                    {lbl}
+                                </Text>
                             </Pressable>
-                        )}
-                    </ScrollView>
+                        );
+                    })}
+                </View>
+
+                {supportsNotes && (
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: noteOpen }}
+                        onPress={() => {
+                            triggerHaptic('light');
+                            setNoteOpen((o) => !o);
+                        }}
+                        style={[
+                            styles.noteTrigger,
+                            {
+                                borderColor: note ? PAPER.skip : PAPER.sepStrong,
+                                backgroundColor: note ? PAPER.skipBg : PAPER.surface,
+                            },
+                        ]}
+                    >
+                        <Text
+                            numberOfLines={1}
+                            style={[
+                                GROTESK_FONT.semibold,
+                                { fontSize: 11.5, color: note ? PAPER.skip : PAPER.ink },
+                            ]}
+                        >
+                            {note || '+ Note'}
+                        </Text>
+                    </Pressable>
                 )}
             </View>
+
+            {supportsNotes && noteOpen && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
+                    {QUICK_NOTES.map((s) => {
+                        const active = note === s;
+                        return (
+                            <Pressable
+                                key={s}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
+                                onPress={() => {
+                                    triggerHaptic('light');
+                                    onSelectNote?.(active ? '' : s);
+                                    setNoteOpen(false);
+                                }}
+                                style={[
+                                    styles.quickStatusChip,
+                                    {
+                                        borderColor: active ? PAPER.skip : PAPER.sep,
+                                        backgroundColor: active ? PAPER.skipBg : PAPER.surface,
+                                    },
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        GROTESK_FONT.semibold,
+                                        { fontSize: 11, color: active ? PAPER.skip : PAPER.muted },
+                                    ]}
+                                >
+                                    {s}
+                                </Text>
+                            </Pressable>
+                        );
+                    })}
+                    {!!note && (
+                        <Pressable
+                            accessibilityRole="button"
+                            onPress={() => {
+                                triggerHaptic('light');
+                                onSelectNote?.('');
+                                setNoteOpen(false);
+                            }}
+                            style={[styles.quickStatusChip, { borderColor: PAPER.sep, backgroundColor: PAPER.surface }]}
+                        >
+                            <Text style={[GROTESK_FONT.semibold, { fontSize: 11, color: PAPER.muted }]}>Clear</Text>
+                        </Pressable>
+                    )}
+                </ScrollView>
+            )}
         </View>
     );
 }

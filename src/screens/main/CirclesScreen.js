@@ -488,7 +488,7 @@ function LiveCircles({ navigation, route, showSample }) {
     const myRow = data?.rows?.find((r) => r.mine) || null;
     const dockBottomPadding =
         Platform.OS === 'web'
-            ? 'calc(var(--tabbar-height, 60px) + var(--tabbar-inset-bottom, 16px) + 10px)'
+            ? 'calc(var(--tabbar-height, 60px) + var(--tabbar-inset-bottom, 16px) + 12px)'
             : Platform.OS === 'ios'
                 ? tabBarHeight + 10
                 : 10;
@@ -930,11 +930,10 @@ function LiveCircles({ navigation, route, showSample }) {
                 </View>
             </TabScrollView>
 
-            {/* Floating Ivory Thumb-Zone Poll Dock (above bottom tab bar) */}
+            {/* Slim Thumb-Zone Poll Dock (above bottom tab bar) */}
             {showPollDock && (
                 <PollDock
                     vote={myRow?.vote}
-                    eventLabel={currentEventObj?.label || currentEventObj?.code || ''}
                     onVote={(choice) => castVote(choice)}
                     disabled={busy}
                     supportsNotes={!!data?.supportsNotes}
@@ -949,10 +948,10 @@ function LiveCircles({ navigation, route, showSample }) {
                 bottomOffset={
                     Platform.OS === 'web'
                         ? showPollDock
-                            ? 174
+                            ? 142
                             : 102
                         : showPollDock
-                            ? 96
+                            ? 72
                             : 20
                 }
             />

@@ -239,8 +239,9 @@ export default function WebTabNavigator() {
             case 'EditSubjects': screen = <Suspense fallback={<BrandLoader />}><EditSubjectsScreen {...props} /></Suspense>; break;
             case 'ERPConnect': screen = <Suspense fallback={<BrandLoader />}><ERPConnectScreen {...props} /></Suspense>; break;
             case 'CirclesMain':
+                // Temporarily mount the full Honey Vellum demo dataset live on Circles for hands-on PWA testing.
                 screen = webTabs(isAdmin, circlesEnabled).includes('Circles') && <Suspense fallback={<BrandLoader />}>
-                    <CirclesScreen {...props} preview={!circlesEnabled || (isAdmin && !!currentRoute.params?.preview)} />
+                    <CirclesScreen {...props} preview />
                 </Suspense>;
                 break;
             case 'InsightsMain': screen = <Suspense fallback={<BrandLoader />}><InsightsScreen {...props} /></Suspense>; break;
