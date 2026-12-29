@@ -9,6 +9,7 @@ import {
     Text,
     View,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PAPER, TABULAR, DISPLAY_FONT, GROTESK_FONT, SHADOWS } from '../../theme/theme';
 import { usePaperTopPadding } from '../common/PaperWash';
@@ -46,22 +47,27 @@ const styles = StyleSheet.create({
         maxWidth: 600,
         alignSelf: 'center',
     },
-    headerRow: {
+    topBarRow: {
         flexDirection: 'row',
-        alignItems: 'flex-end',
+        alignItems: 'center',
         justifyContent: 'space-between',
         gap: 10,
     },
-    backLink: {
-        paddingVertical: 4,
-        paddingRight: 10,
+    backPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingVertical: 6,
+        paddingLeft: 9,
+        paddingRight: 13,
+        minHeight: 36,
+        borderRadius: 999,
+        borderWidth: 1,
         alignSelf: 'flex-start',
-        minHeight: 32,
-        justifyContent: 'center',
     },
-    backLinkText: {
+    backPillText: {
         ...GROTESK_FONT.semibold,
-        fontSize: 12.5,
+        fontSize: 13,
         lineHeight: 16,
     },
     title: {
@@ -69,12 +75,18 @@ const styles = StyleSheet.create({
         fontSize: 32,
         lineHeight: 34,
         letterSpacing: -0.8,
+        marginTop: 6,
+    },
+    voteStatusPill: {
+        paddingVertical: 5,
+        paddingHorizontal: 10,
+        borderRadius: 999,
+        borderWidth: 1,
     },
     voteStatus: {
-        ...GROTESK_FONT.regular,
-        fontSize: 12,
-        lineHeight: 16,
-        paddingBottom: 3,
+        ...GROTESK_FONT.semibold,
+        fontSize: 11.5,
+        lineHeight: 15,
     },
 
     // Horizontal peer switcher
@@ -238,13 +250,8 @@ const styles = StyleSheet.create({
     },
     subjCode: {
         ...GROTESK_FONT.bold,
-        fontSize: 12,
-        lineHeight: 16,
-    },
-    subjName: {
-        ...GROTESK_FONT.regular,
-        fontSize: 11,
-        lineHeight: 15,
+        fontSize: 13.5,
+        lineHeight: 18,
     },
     cmpBadge: {
         paddingVertical: 3,
@@ -547,7 +554,6 @@ function CompareContent({
                     const mBuf = mine ? skipBuffer(mine.attended, mine.delivered, target) : null;
                     const badge = compareDecision(fBuf, mBuf, member.alias, fv, isShared);
                     const bColors = badgePalette(badge.tone);
-                    const sDiff = isShared && mp != null ? fp - mp : null;
                     const rowGoalLeft = `${goalPos(target).toFixed(2)}%`;
 
                     return (
@@ -561,11 +567,8 @@ function CompareContent({
                         >
                             <View style={styles.subjHead}>
                                 <View style={styles.subjTitleWrap}>
-                                    <Text numberOfLines={1}>
-                                        <Text style={[styles.subjCode, { color: PAPER.ink }]}>{s.code}</Text>
-                                        {!!s.name && s.name !== s.code && (
-                                            <Text style={[styles.subjName, { color: PAPER.muted }]}> · {s.name}</Text>
-                                        )}
+                                    <Text style={[styles.subjCode, { color: PAPER.ink }]} numberOfLines={1}>
+                                        {s.code}
                                     </Text>
                                 </View>
                                 <View style={[styles.cmpBadge, { backgroundColor: bColors.bg }]}>
@@ -615,10 +618,6 @@ function CompareContent({
                                     <View style={styles.cmpMetaLine}>
                                         <Text style={[styles.cmpMetaText, { color: PAPER.muted }]} numberOfLines={2}>
                                             {member.alias} {s.attended}/{s.delivered} ({fBuf.text}) · You {mine.attended}/{mine.delivered} ({mBuf.text})
-                                        </Text>
-                                        <Text style={[styles.cmpDiffText, { color: PAPER.muted }]}>
-                                            {sDiff >= 0 ? '+' : '−'}
-                                            {Math.abs(sDiff).toFixed(1)}%
                                         </Text>
                                     </View>
                                 </>
@@ -764,27 +763,39 @@ export default function FriendSubjects({
                 contentContainerStyle={{ paddingTop: topPad, paddingBottom: 40 }}
             >
                 <View style={styles.content}>
-                    {/* Header: ‹ Circles + Serif Alias + Vote status */}
-                    <View style={styles.headerRow}>
-                        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    {/* Header: crisp Honey Vellum back pill + vote status + Serif Alias */}
+                    <View>
+                        <View style={styles.topBarRow}>
                             <Pressable
                                 accessibilityRole="button"
                                 accessibilityLabel="Go back"
-                                hitSlop={8}
+                                hitSlop={6}
                                 onPress={() => {
                                     triggerHaptic('light');
                                     close();
                                 }}
-                                style={({ pressed }) => [styles.backLink, { opacity: pressed ? 0.6 : 1 }]}
+                                style={({ pressed }) => [
+                                    styles.backPill,
+                                    cardShadow(),
+                                    {
+                                        backgroundColor: pressed ? PAPER.pressed : PAPER.surface,
+                                        borderColor: PAPER.cardBorder || PAPER.line,
+                                    },
+                                ]}
                             >
-                                <Text style={[styles.backLinkText, { color: PAPER.muted }]}>‹ Circles</Text>
+                                <Svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke={PAPER.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                    <Path d="M12.5 4.5L7 10l5.5 5.5" />
+                                </Svg>
+                                <Text style={[styles.backPillText, { color: PAPER.ink }]}>Circles</Text>
                             </Pressable>
-                            <Text style={[styles.title, { color: PAPER.ink }]} numberOfLines={1}>
-                                {member.alias}
-                            </Text>
+                            <View style={[styles.voteStatusPill, { backgroundColor: PAPER.inset, borderColor: PAPER.sep }]}>
+                                <Text style={[styles.voteStatus, { color: PAPER.muted }]} numberOfLines={1}>
+                                    {voteBits}
+                                </Text>
+                            </View>
                         </View>
-                        <Text style={[styles.voteStatus, { color: PAPER.muted }]} numberOfLines={1}>
-                            {voteBits}
+                        <Text style={[styles.title, { color: PAPER.ink }]} numberOfLines={1}>
+                            {member.alias}
                         </Text>
                     </View>
 

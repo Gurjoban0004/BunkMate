@@ -53,7 +53,7 @@ export default function WebTabNavigator() {
     const [stacks, setStacks] = useState({
         Today: [{ name: 'TodayMain', params: {} }, ...(restoreCalendar && currentTab === 'Today' ? [calendarRoute] : [])],
         Subjects: [{ name: 'SubjectsList', params: {} }, ...(restoreCalendar && currentTab === 'Subjects' ? [calendarRoute] : [])],
-        Circles: [{ name: 'CirclesMain', params: { invite: window.location.hash?.match(/^#join=([0-9A-F]{16})$/)?.[1] } }],
+        Circles: [{ name: 'CirclesMain', params: { invite: window.location.hash?.match(/^#join=([0-9A-F]{16})$/)?.[1], preview: urlParams.get('preview') === '1' } }],
         Insights: [{ name: 'InsightsMain', params: {} }, ...(restoreCalendar && currentTab === 'Insights' ? [calendarRoute] : [])],
         Admin: [{ name: 'AdminMain', params: {} }],
     });
@@ -240,7 +240,7 @@ export default function WebTabNavigator() {
             case 'ERPConnect': screen = <Suspense fallback={<BrandLoader />}><ERPConnectScreen {...props} /></Suspense>; break;
             case 'CirclesMain':
                 screen = webTabs(isAdmin, circlesEnabled).includes('Circles') && <Suspense fallback={<BrandLoader />}>
-                    <CirclesScreen {...props} preview={!circlesEnabled} />
+                    <CirclesScreen {...props} preview={!circlesEnabled || (isAdmin && !!currentRoute.params?.preview)} />
                 </Suspense>;
                 break;
             case 'InsightsMain': screen = <Suspense fallback={<BrandLoader />}><InsightsScreen {...props} /></Suspense>; break;

@@ -139,10 +139,10 @@ test('admin sample controls stay local, compare friends, unhide subjects, and pa
     expect(ui.getByText('Best skip')).toBeTruthy();
     expect(ui.getByText(/All 3/)).toBeTruthy();
 
-    // Vote Going in sticky poll dock
-    fireEvent.press(ui.getByRole('button', { name: 'Vote Going' }));
+    // Vote Class in floating poll dock
+    fireEvent.press(ui.getByRole('button', { name: 'Vote Class' }));
     expect(ui.getByText('81.0%')).toBeTruthy();
-    expect(ui.getByRole('button', { name: 'Vote Going' }).props.accessibilityState.selected).toBe(true);
+    expect(ui.getByRole('button', { name: 'Vote Class' }).props.accessibilityState.selected).toBe(true);
 
     // Open draggable Privacy sheet & Pause all
     fireEvent.press(ui.getByRole('button', { name: 'Privacy' }));
@@ -163,13 +163,13 @@ test('preview preserves hidden numbers and keeps votes scoped to a class', () =>
     // Meera has private numbers on Today
     expect(ui.getByText('Numbers private')).toBeTruthy();
 
-    // Vote Going on Today, switch to ADI -> still Unsure, switch back to Today -> Going
-    fireEvent.press(ui.getByRole('button', { name: 'Vote Going' }));
-    expect(ui.getByRole('button', { name: 'Vote Going' }).props.accessibilityState.selected).toBe(true);
+    // Vote Class on Today, switch to ADI -> still Unsure, switch back to Today -> Class
+    fireEvent.press(ui.getByRole('button', { name: 'Vote Class' }));
+    expect(ui.getByRole('button', { name: 'Vote Class' }).props.accessibilityState.selected).toBe(true);
     fireEvent.press(ui.getByText('ADI'));
-    expect(ui.getByRole('button', { name: 'Vote Going' }).props.accessibilityState.selected).toBe(false);
+    expect(ui.getByRole('button', { name: 'Vote Class' }).props.accessibilityState.selected).toBe(false);
     fireEvent.press(ui.getByText('Today'));
-    expect(ui.getByRole('button', { name: 'Vote Going' }).props.accessibilityState.selected).toBe(true);
+    expect(ui.getByRole('button', { name: 'Vote Class' }).props.accessibilityState.selected).toBe(true);
     expect(circleRequest).not.toHaveBeenCalled();
 });
 
@@ -193,9 +193,9 @@ test('friend attendance is fetched only on tap and disappears offline', async ()
     const friend = await ui.findByRole('button', { name: 'View Amar’s subjects' });
     expect(circleRequest).not.toHaveBeenCalledWith('subjects', expect.anything());
     fireEvent.press(friend);
-    await ui.findByText(/Biology/);
+    await ui.findByText('BIO111');
     expect(circleRequest).toHaveBeenCalledWith('subjects', { id: 'c', member: '2' });
     mockState = { ...mockState, isOnline: false };
     ui.rerender(page());
-    expect(ui.queryByText(/Biology/)).toBeNull();
+    expect(ui.queryByText('BIO111')).toBeNull();
 });

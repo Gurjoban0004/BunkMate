@@ -70,7 +70,7 @@ describe('circleMath — zoomed 60–95% ruler and buffer phrasing', () => {
         expect(voteKey('In')).toBe('skip');
         expect(voteKey('Undecided')).toBe('unsure');
         expect(voteKey(null)).toBe('unsure');
-        expect(voteWord('Attending')).toBe('Going');
+        expect(voteWord('Attending')).toBe('Class');
         expect(voteWord('In')).toBe('Skip');
         expect(voteWord(undefined)).toBe('Unsure');
 

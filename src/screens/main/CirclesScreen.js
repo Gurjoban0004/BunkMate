@@ -93,16 +93,22 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         marginTop: 8,
     },
-    backLink: {
-        paddingVertical: 4,
-        paddingRight: 10,
+    backPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingVertical: 6,
+        paddingLeft: 9,
+        paddingRight: 13,
+        minHeight: 36,
+        borderRadius: 999,
+        borderWidth: 1,
         alignSelf: 'flex-start',
-        minHeight: 32,
-        justifyContent: 'center',
+        marginBottom: 4,
     },
-    backLinkText: {
+    backPillText: {
         ...GROTESK_FONT.semibold,
-        fontSize: 12.5,
+        fontSize: 13,
         lineHeight: 16,
     },
 });
@@ -482,10 +488,10 @@ function LiveCircles({ navigation, route, showSample }) {
     const myRow = data?.rows?.find((r) => r.mine) || null;
     const dockBottomPadding =
         Platform.OS === 'web'
-            ? 'calc(var(--ios-tabbar-reserved, 0px) + 8px)'
+            ? 'calc(var(--tabbar-height, 60px) + var(--tabbar-inset-bottom, 16px) + 10px)'
             : Platform.OS === 'ios'
-                ? tabBarHeight + 8
-                : 8;
+                ? tabBarHeight + 10
+                : 10;
 
     return (
         <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: PAPER.canvas }]}>
@@ -505,14 +511,24 @@ function LiveCircles({ navigation, route, showSample }) {
                             <Pressable
                                 accessibilityRole="button"
                                 accessibilityLabel="Go back"
-                                hitSlop={8}
+                                hitSlop={6}
                                 onPress={() => {
                                     setMode('');
                                     setReview(null);
                                 }}
-                                style={styles.backLink}
+                                style={({ pressed }) => [
+                                    styles.backPill,
+                                    PAPER.isDark ? null : SHADOWS.small,
+                                    {
+                                        backgroundColor: pressed ? PAPER.pressed : PAPER.surface,
+                                        borderColor: PAPER.cardBorder || PAPER.line,
+                                    },
+                                ]}
                             >
-                                <Text style={[styles.backLinkText, { color: PAPER.muted }]}>‹ Circles</Text>
+                                <Svg width={14} height={14} viewBox="0 0 20 20" fill="none" stroke={PAPER.ink} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                    <Path d="M12.5 4.5L7 10l5.5 5.5" />
+                                </Svg>
+                                <Text style={[styles.backPillText, { color: PAPER.ink }]}>Circles</Text>
                             </Pressable>
                             <Text accessibilityRole="header" style={[styles.headerTitle, { color: PAPER.ink }]}>
                                 {joining ? 'Join privately' : 'New Circle'}
@@ -914,10 +930,11 @@ function LiveCircles({ navigation, route, showSample }) {
                 </View>
             </TabScrollView>
 
-            {/* Sticky Thumb-Zone Poll Dock (above bottom tab bar) */}
+            {/* Floating Ivory Thumb-Zone Poll Dock (above bottom tab bar) */}
             {showPollDock && (
                 <PollDock
                     vote={myRow?.vote}
+                    eventLabel={currentEventObj?.label || currentEventObj?.code || ''}
                     onVote={(choice) => castVote(choice)}
                     disabled={busy}
                     supportsNotes={!!data?.supportsNotes}
@@ -932,10 +949,10 @@ function LiveCircles({ navigation, route, showSample }) {
                 bottomOffset={
                     Platform.OS === 'web'
                         ? showPollDock
-                            ? 156
+                            ? 174
                             : 102
                         : showPollDock
-                            ? 76
+                            ? 96
                             : 20
                 }
             />

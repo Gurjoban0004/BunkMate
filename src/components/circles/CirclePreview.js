@@ -306,10 +306,10 @@ export default function CirclePreview({ exit }) {
 
     const dockBottomPadding =
         Platform.OS === 'web'
-            ? 'calc(var(--ios-tabbar-reserved, 0px) + 8px)'
+            ? 'calc(var(--tabbar-height, 60px) + var(--tabbar-inset-bottom, 16px) + 10px)'
             : Platform.OS === 'ios'
-                ? tabBarHeight + 8
-                : 8;
+                ? tabBarHeight + 10
+                : 10;
 
     return (
         <SafeAreaView edges={['left', 'right']} style={[styles.container, { backgroundColor: PAPER.canvas }]}>
@@ -399,6 +399,7 @@ export default function CirclePreview({ exit }) {
             {!paused && (
                 <PollDock
                     vote={votes[eventId] || 'Undecided'}
+                    eventLabel={currentEventObj?.label || currentEventObj?.code || ''}
                     onVote={handleVote}
                     supportsNotes={false}
                     bottomPadding={dockBottomPadding}
@@ -408,7 +409,7 @@ export default function CirclePreview({ exit }) {
             <ToastPill
                 message={toastState.message}
                 onUndo={toastState.onUndo}
-                bottomOffset={Platform.OS === 'web' ? (paused ? 102 : 156) : paused ? 20 : 76}
+                bottomOffset={Platform.OS === 'web' ? (paused ? 102 : 174) : paused ? 20 : 96}
             />
 
             <PrivacySheet

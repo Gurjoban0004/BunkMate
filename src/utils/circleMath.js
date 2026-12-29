@@ -63,7 +63,7 @@ export function voteKey(vote) {
 }
 
 export function voteWord(vote) {
-    if (vote === 'Attending') return 'Going';
+    if (vote === 'Attending') return 'Class';
     if (vote === 'In') return 'Skip';
     return 'Unsure';
 }
