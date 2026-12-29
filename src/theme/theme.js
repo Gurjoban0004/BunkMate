@@ -8,86 +8,159 @@ import { Platform, Easing } from 'react-native';
 // ─────────────────────────────────────────────────────────────
 
 export const PALETTES = {
-    // The default. Every token here comes from ui-lab/today-replica.html — the
-    // signed-off Today design — so the rest of the app now reads as the same
-    // piece of paper rather than as a blue app with one warm screen in it.
-    // PAPER (§1b) holds the extra Today-only tokens that have no COLORS slot.
+    // Default — Honey Vellum & Bottle Green (Refined R2).
+    // Rich warm parchment, crisp ivory cards, calm Prussian blue Skip,
+    // terracotta strictly for below-75% risk.
+    vellum: {
+        id: 'vellum',
+        name: 'Honey Vellum',
+        description: 'Warm vellum, bottle green & Prussian blue',
+        swatches: ['#efe6d5', '#156047', '#1e4f78'],
+        light: {
+            background:      '#efe6d5',
+            cardBackground:  '#fffdf8',
+            inputBackground: '#e5dac6',
+            bgSkip:          '#f6dfd9',
+            bgAttend:        '#dceee6',
+            primary:         '#1e4f78',
+            primaryLight:    '#dfe9f2',
+            primaryDark:     '#143754',
+            textOnPrimary:   '#ffffff',
+            success:         '#156047',
+            successLight:    '#dceee6',
+            successDark:     '#0e4633',
+            successText:     '#156047',
+            danger:          '#a6311a',
+            dangerLight:     '#f6dfd9',
+            dangerDark:      '#7e2311',
+            dangerText:      '#a6311a',
+            warning:         '#875100',
+            warningLight:    '#f6e7c9',
+            warningDark:     '#6f4800',
+            warningText:     '#875100',
+            textPrimary:     '#1e1610',
+            textSecondary:   '#5a4c3e',
+            textMuted:       '#5a4c3e',
+            border:          'rgba(45, 31, 18, 0.10)',
+            borderSubtle:    'rgba(45, 31, 18, 0.08)',
+            borderLight:     '#e5dac6',
+            shadow:          '#302214',
+            overlay:         'rgba(14, 10, 8, 0.48)',
+            subjectPalette: [
+                '#156047', '#1e4f78', '#875100', '#a6311a', '#4e6759',
+                '#6b5578', '#7c6538', '#2d6870', '#874c5e', '#4f6d40',
+            ],
+        },
+        dark: {
+            background:      '#14100d',
+            cardBackground:  '#1f1a15',
+            inputBackground: '#2c241c',
+            bgSkip:          '#361d17',
+            bgAttend:        '#152d24',
+            primary:         '#8fc0ea',
+            primaryLight:    '#172736',
+            primaryDark:     '#b8d8f4',
+            textOnPrimary:   '#0b1b29',
+            success:         '#64d1a8',
+            successLight:    '#152d24',
+            successDark:     '#96e2c5',
+            successText:     '#64d1a8',
+            danger:          '#f28e73',
+            dangerLight:     '#361d17',
+            dangerDark:      '#f7b29e',
+            dangerText:      '#f28e73',
+            warning:         '#f2c46d',
+            warningLight:    '#2f2512',
+            warningDark:     '#f6d89c',
+            warningText:     '#f2c46d',
+            textPrimary:     '#f6efe4',
+            textSecondary:   '#bcac97',
+            textMuted:       '#bcac97',
+            border:          'rgba(246, 239, 228, 0.09)',
+            borderSubtle:    'rgba(246, 239, 228, 0.08)',
+            borderLight:     '#2c241c',
+            shadow:          '#000000',
+            overlay:         'rgba(0, 0, 0, 0.72)',
+            subjectPalette: [
+                '#64d1a8', '#8fc0ea', '#f2c46d', '#f28e73', '#84b8a6',
+                '#b8a0d1', '#d9bc7a', '#7bc4cc', '#d496aa', '#96c484',
+            ],
+        },
+    },
+
     paper: {
         id: 'paper',
         name: 'Paper',
-        description: 'Warm paper, ink and soft tints',
-        swatches: ['#f8f7f2', '#5f668b', '#e2f0ea'],
+        description: 'Warm parchment, bottle green & ink',
+        swatches: ['#efe6d5', '#156047', '#1e4f78'],
         light: {
-            background:      '#f9fafb',
-            cardBackground:  '#ffffff',
-            inputBackground: '#f4f3f7',
-            bgSkip:          '#fbe7de',
-            bgAttend:        '#e2f0ea',
-            primary:         '#5f668b',
-            primaryLight:    '#e8e9f5',
-            primaryDark:     '#454b6b',
+            background:      '#efe6d5',
+            cardBackground:  '#fffdf8',
+            inputBackground: '#e5dac6',
+            bgSkip:          '#f6dfd9',
+            bgAttend:        '#dceee6',
+            primary:         '#1e4f78',
+            primaryLight:    '#dfe9f2',
+            primaryDark:     '#143754',
             textOnPrimary:   '#ffffff',
-            success:         '#4f8f74',
-            successLight:    '#e4f1eb',
-            successDark:     '#326a55',
-            successText:     '#326a55',
-            danger:          '#b5674e',
-            dangerLight:     '#fbe7de',
-            dangerDark:      '#914732',
-            dangerText:      '#914732',
-            warning:         '#c08f45',
-            warningLight:    '#f9f0dc',
-            warningDark:     '#8a652c',
-            warningText:     '#7e5c28',
-            textPrimary:     '#292737',
-            textSecondary:   '#666373',
-            textMuted:       '#85818d',
-            border:          '#e5e3e9',
-            borderSubtle:    'rgba(95, 102, 139, 0.14)',
-            borderLight:     '#f2f1f4',
-            shadow:          '#292737',
-            overlay:         'rgba(41, 39, 55, 0.45)',
+            success:         '#156047',
+            successLight:    '#dceee6',
+            successDark:     '#0e4633',
+            successText:     '#156047',
+            danger:          '#a6311a',
+            dangerLight:     '#f6dfd9',
+            dangerDark:      '#7e2311',
+            dangerText:      '#a6311a',
+            warning:         '#875100',
+            warningLight:    '#f6e7c9',
+            warningDark:     '#6f4800',
+            warningText:     '#875100',
+            textPrimary:     '#1e1610',
+            textSecondary:   '#5a4c3e',
+            textMuted:       '#5a4c3e',
+            border:          'rgba(45, 31, 18, 0.10)',
+            borderSubtle:    'rgba(45, 31, 18, 0.08)',
+            borderLight:     '#e5dac6',
+            shadow:          '#302214',
+            overlay:         'rgba(14, 10, 8, 0.48)',
             subjectPalette: [
-                '#7f8bb8', '#4f8f74', '#c08f45', '#b5674e', '#6f8f9c',
-                '#8f7fa8', '#9c8f5f', '#5f8f8b', '#a87f8f', '#7f9c6f',
+                '#156047', '#1e4f78', '#875100', '#a6311a', '#4e6759',
+                '#6b5578', '#7c6538', '#2d6870', '#874c5e', '#4f6d40',
             ],
         },
-        // Paper at night. The tints keep their hue and lose their brightness, so
-        // sage still reads as sage; inventing a second set would give the dark
-        // mode a different personality from the one that was signed off.
         dark: {
-            background:      '#16151b',
-            cardBackground:  '#1f1e26',
-            inputBackground: '#27262f',
-            bgSkip:          '#2f231e',
-            bgAttend:        '#1b2a24',
-            primary:         '#9aa2cc',
-            primaryLight:    '#2a2a3d',
-            primaryDark:     '#c2c7e6',
-            textOnPrimary:   '#16151b',
-            success:         '#7fc0a3',
-            successLight:    '#1b2a24',
-            successDark:     '#a6d8c1',
-            successText:     '#7fc0a3',
-            danger:          '#d9967d',
-            dangerLight:     '#2f231e',
-            dangerDark:      '#efb9a3',
-            dangerText:      '#d9967d',
-            warning:         '#dfb877',
-            warningLight:    '#2d2718',
-            warningDark:     '#f0d5a2',
-            warningText:     '#dfb877',
-            textPrimary:     '#eceaf1',
-            textSecondary:   '#a8a4b3',
-            textMuted:       '#8b8797',
-            border:          '#33313d',
-            borderSubtle:    'rgba(154, 162, 204, 0.14)',
-            borderLight:     '#27262f',
+            background:      '#14100d',
+            cardBackground:  '#1f1a15',
+            inputBackground: '#2c241c',
+            bgSkip:          '#361d17',
+            bgAttend:        '#152d24',
+            primary:         '#8fc0ea',
+            primaryLight:    '#172736',
+            primaryDark:     '#b8d8f4',
+            textOnPrimary:   '#0b1b29',
+            success:         '#64d1a8',
+            successLight:    '#152d24',
+            successDark:     '#96e2c5',
+            successText:     '#64d1a8',
+            danger:          '#f28e73',
+            dangerLight:     '#361d17',
+            dangerDark:      '#f7b29e',
+            dangerText:      '#f28e73',
+            warning:         '#f2c46d',
+            warningLight:    '#2f2512',
+            warningDark:     '#f6d89c',
+            warningText:     '#f2c46d',
+            textPrimary:     '#f6efe4',
+            textSecondary:   '#bcac97',
+            textMuted:       '#bcac97',
+            border:          'rgba(246, 239, 228, 0.09)',
+            borderSubtle:    'rgba(246, 239, 228, 0.08)',
+            borderLight:     '#2c241c',
             shadow:          '#000000',
-            overlay:         'rgba(0, 0, 0, 0.7)',
+            overlay:         'rgba(0, 0, 0, 0.72)',
             subjectPalette: [
-                '#9aa2cc', '#7fc0a3', '#dfb877', '#d9967d', '#8fb2c0',
-                '#b4a3d0', '#c4b47f', '#7fb8b4', '#cba3b4', '#a3c48f',
+                '#64d1a8', '#8fc0ea', '#f2c46d', '#f28e73', '#84b8a6',
+                '#b8a0d1', '#d9bc7a', '#7bc4cc', '#d496aa', '#96c484',
             ],
         },
     },
@@ -573,26 +646,29 @@ export const DARK_COLORS = PALETTES.nordic.dark;
 // COLORS is the live token map. Always read from this — never from
 // palette definitions directly in components.
 // Call applyTheme() once on app boot (and on theme toggle) to populate it.
-export const COLORS = { ...PALETTES.editorial.light };
+export const COLORS = { ...PALETTES.vellum.light };
 
 export const applyTheme = (themeStr, paletteId) => {
-    const palette = PALETTES[paletteId] || PALETTES.editorial;
+    const resolvedId = paletteId && PALETTES[paletteId] ? paletteId : 'vellum';
+    const palette = PALETTES[resolvedId];
     const mode = palette.oledOnly ? 'dark' : themeStr;
     const source = mode === 'dark' ? palette.dark : palette.light;
     Object.assign(COLORS, source);
 
     const isDark = mode === 'dark';
 
-    // PAPER and the subject ramp follow the palette. Light Paper keeps the
-    // signed-off replica values exactly; everything else is derived.
-    Object.assign(PAPER, (paletteId === 'paper' && !isDark) ? PAPER_LOCKED : derivePaper(source, isDark));
+    // Exact Honey Vellum tokens for vellum & paper palettes; derived everywhere else.
+    const nextPaper = (resolvedId === 'vellum' || resolvedId === 'paper')
+        ? (isDark ? VELLUM_PAPER_DARK : VELLUM_PAPER_LIGHT)
+        : derivePaper(source, isDark);
+    Object.assign(PAPER, nextPaper);
     SUBJECT_TINTS.length = 0;
     SUBJECT_TINTS.push(...buildSubjectTints(source, isDark));
 
     if (Platform.OS === 'web') {
-        SHADOWS.small.boxShadow  = isDark ? '0px 2px 4px rgba(0,0,0,0.3)'   : '0px 1px 2px rgba(15,23,42,0.05)';
-        SHADOWS.medium.boxShadow = isDark ? '0px 4px 12px rgba(0,0,0,0.4)'  : '0px 4px 12px rgba(15,23,42,0.1)';
-        SHADOWS.large.boxShadow  = isDark ? '0px 8px 24px rgba(0,0,0,0.5)'  : '0px 8px 24px rgba(15,23,42,0.12)';
+        SHADOWS.small.boxShadow  = isDark ? 'none' : '0px 2px 0px rgba(48,34,20,0.035), 0px 6px 18px rgba(48,34,20,0.045)';
+        SHADOWS.medium.boxShadow = isDark ? '0px 4px 12px rgba(0,0,0,0.4)'  : '0px 4px 14px rgba(48,34,20,0.08)';
+        SHADOWS.large.boxShadow  = isDark ? '0px 8px 24px rgba(0,0,0,0.5)'  : '0px 10px 26px rgba(48,34,20,0.14)';
     } else {
         const eShadow = isDark
             ? { elevation: 0, shadowOpacity: 0 }
@@ -617,64 +693,172 @@ export const applyTheme = (themeStr, paletteId) => {
 // equivalent set from the active palette everywhere else. Components keep
 // importing `PAPER` and never notice.
 
-const PAPER_LOCKED = {
-    ink:          '#292737',
-    secondary:    '#666373',
-    muted:        '#85818d',
-    line:         '#e5e3e9',
-    surface:      '#ffffff',
-    background:   '#f9fafb',
+// Exact Honey Vellum Light & Dark PAPER token maps (Refined R2 · WCAG AA verified).
+const VELLUM_PAPER_LIGHT = {
+    isDark:        false,
+    canvas:        '#efe6d5',
+    background:    '#efe6d5',
+    surface:       '#fffdf8',
+    surfaceWarm:   '#f7f0e3',
+    inset:         '#e5dac6',
+    pressed:       '#eee5d4',
+    ink:           '#1e1610',
+    secondary:     '#5a4c3e',
+    muted:         '#5a4c3e',
+    line:          'rgba(45, 31, 18, 0.10)',
+    sep:           'rgba(45, 31, 18, 0.10)',
+    sepStrong:     'rgba(45, 31, 18, 0.25)',
+    cardBorder:    'rgba(48, 34, 20, 0.10)',
 
-    primary:      '#5f668b',
-    primarySoft:  '#e8e9f5',
+    anchor:        '#211711',
+    anchorInk:     '#fdf8ee',
+    anchorMuted:   '#d8c7b0',
+    anchorGold:    '#ecc97f',
+    anchorRing:    'rgba(255, 255, 255, 0.08)',
 
-    warning:      '#a27337',
-    warningSoft:  '#f9f0dc',
-    warningLine:  '#dfc589',
-    warningInk:   '#7e5c28',
-    warningInkSoft: '#806b48',
-    warningInkDeep: '#8a652c',
+    safe:          '#156047',
+    safeBg:        '#dceee6',
+    safeGhost:     '#a8cdc0',
+    skip:          '#1e4f78',
+    skipInk:       '#ffffff',
+    skipBg:        '#dfe9f2',
+    limit:         '#875100',
+    limitBg:       '#f6e7c9',
+    limitGhost:    '#e4c992',
+    risk:          '#a6311a',
+    riskBg:        '#f6dfd9',
+    riskGhost:     '#e2afa2',
+    bestBg:        '#f4e6c2',
+    bestInk:       '#6f4800',
 
-    successSoft:  '#e4f1eb',
-    successLine:  '#7fb49b',
+    primary:       '#1e4f78',
+    primarySoft:   '#dfe9f2',
 
-    // Bento tints. Upcoming classes cycle sage → apricot → lavender; a class
-    // the college has already marked is stone.
-    sage:         '#e2f0ea',
-    sageInk:      '#326a55',
-    apricot:      '#fbe7de',
-    apricotInk:   '#914732',
-    lavender:     '#e8e7f6',
-    lavenderInk:  '#5e5a8f',
-    stone:        '#f0ebed',
-    stoneInk:     '#7b6170',
+    warning:       '#875100',
+    warningSoft:   '#f6e7c9',
+    warningLine:   '#e4c992',
+    warningInk:    '#875100',
+    warningInkSoft:'#875100',
+    warningInkDeep:'#6f4800',
 
-    // The greeting's paper wash, drawn as SVG gradients (RN has no radial-gradient).
-    paperBase:    '#f8f7f2',
-    paperTopLeft: '#fdfcf8',
-    paperBottomRight: '#f2f1ea',
-    paperInk:     '#292b2b',
-    paperSubInk:  '#696a68',
-    // The three pools + the ring, as opaque colours plus their opacities —
-    // react-native-svg wants them separate, and dark palettes need a lift off
-    // the background rather than the light sheet's bright white.
-    washHi:        '#ffffff', washHiOp:   0.98,
-    washA:         '#dde4d9', washAOp:    0.56,
-    washB:         '#e4e1f2', washBOp:    0.5,
-    washRing:      'rgba(255,255,255,0.36)',
+    successSoft:   '#dceee6',
+    successLine:   '#a8cdc0',
 
-    nowCardBg:     '#fcfcff',
-    nowCardBorder: '#d9d9ee',
-    trackBg:       '#ecebf0',
-    blockBg:       '#f1f0f2',
-    nextBlockBg:   '#f7f3e8',
-    nextBlockLine: '#d7b87a',
-    lastBlockBg:   '#f0eef8',
-    lastBlockLine: '#c7b9e8',
-    countBorder:   '#d9d8e8',
-    riskInk:       '#8e692c',
-    pctRiskInk:    '#956c2b',
+    sage:          '#dceee6',
+    sageInk:       '#156047',
+    apricot:       '#f6dfd9',
+    apricotInk:    '#a6311a',
+    lavender:      '#dfe9f2',
+    lavenderInk:   '#1e4f78',
+    stone:         '#e5dac6',
+    stoneInk:      '#5a4c3e',
+
+    paperBase:        '#efe6d5',
+    paperTopLeft:     '#f7f0e3',
+    paperBottomRight: '#e5dac6',
+    paperInk:         '#1e1610',
+    paperSubInk:      '#5a4c3e',
+    washHi:           '#fffdf8', washHiOp: 0.92,
+    washA:            '#dceee6', washAOp:  0.52,
+    washB:            '#f4e6c2', washBOp:  0.48,
+    washRing:         'rgba(255,253,248,0.42)',
+
+    nowCardBg:     '#fffdf8',
+    nowCardBorder: '#211711',
+    trackBg:       '#e5dac6',
+    blockBg:       '#e5dac6',
+    nextBlockBg:   '#f6e7c9',
+    nextBlockLine: '#e4c992',
+    lastBlockBg:   '#dfe9f2',
+    lastBlockLine: '#a8c2d8',
+    countBorder:   'rgba(45, 31, 18, 0.14)',
+    riskInk:       '#875100',
+    pctRiskInk:    '#a6311a',
 };
+
+const VELLUM_PAPER_DARK = {
+    isDark:        true,
+    canvas:        '#14100d',
+    background:    '#14100d',
+    surface:       '#1f1a15',
+    surfaceWarm:   '#272019',
+    inset:         '#2c241c',
+    pressed:       '#342b22',
+    ink:           '#f6efe4',
+    secondary:     '#bcac97',
+    muted:         '#bcac97',
+    line:          'rgba(246, 239, 228, 0.09)',
+    sep:           'rgba(246, 239, 228, 0.09)',
+    sepStrong:     'rgba(246, 239, 228, 0.24)',
+    cardBorder:    'rgba(246, 239, 228, 0.08)',
+
+    anchor:        '#2d2118',
+    anchorInk:     '#fdf7ec',
+    anchorMuted:   '#dfd0ba',
+    anchorGold:    '#f1cf87',
+    anchorRing:    'rgba(241, 207, 135, 0.28)',
+
+    safe:          '#64d1a8',
+    safeBg:        '#152d24',
+    safeGhost:     '#2c5b49',
+    skip:          '#8fc0ea',
+    skipInk:       '#0b1b29',
+    skipBg:        '#172736',
+    limit:         '#f2c46d',
+    limitBg:       '#2f2512',
+    limitGhost:    '#6d5528',
+    risk:          '#f28e73',
+    riskBg:        '#361d17',
+    riskGhost:     '#6f392c',
+    bestBg:        '#332712',
+    bestInk:       '#f1cf87',
+
+    primary:       '#8fc0ea',
+    primarySoft:   '#172736',
+
+    warning:       '#f2c46d',
+    warningSoft:   '#2f2512',
+    warningLine:   '#6d5528',
+    warningInk:    '#f2c46d',
+    warningInkSoft:'#f2c46d',
+    warningInkDeep:'#f6d89c',
+
+    successSoft:   '#152d24',
+    successLine:   '#2c5b49',
+
+    sage:          '#152d24',
+    sageInk:       '#64d1a8',
+    apricot:       '#361d17',
+    apricotInk:    '#f28e73',
+    lavender:      '#172736',
+    lavenderInk:   '#8fc0ea',
+    stone:         '#2c241c',
+    stoneInk:      '#bcac97',
+
+    paperBase:        '#14100d',
+    paperTopLeft:     '#1f1a15',
+    paperBottomRight: '#14100d',
+    paperInk:         '#f6efe4',
+    paperSubInk:      '#bcac97',
+    washHi:           '#272019', washHiOp: 0.9,
+    washA:            '#152d24', washAOp:  0.75,
+    washB:            '#332712', washBOp:  0.7,
+    washRing:         'rgba(246,239,228,0.05)',
+
+    nowCardBg:     '#272019',
+    nowCardBorder: '#f1cf87',
+    trackBg:       '#2c241c',
+    blockBg:       '#2c241c',
+    nextBlockBg:   '#2f2512',
+    nextBlockLine: '#6d5528',
+    lastBlockBg:   '#172736',
+    lastBlockLine: '#385874',
+    countBorder:   'rgba(246, 239, 228, 0.14)',
+    riskInk:       '#f2c46d',
+    pctRiskInk:    '#f28e73',
+};
+
+const PAPER_LOCKED = VELLUM_PAPER_LIGHT;
 
 // ── Colour maths ─────────────────────────────────────────────────────
 // Just enough to build a tint from an accent and a surface. Hand-authoring
@@ -726,12 +910,41 @@ function derivePaper(c, isDark) {
     const sand = tintPair(c.warning, surface, isDark);
 
     return {
+        isDark,
+        canvas: c.background,
         ink: c.textPrimary,
         secondary: c.textSecondary,
         muted: c.textMuted,
         line: c.border,
+        sep: isDark ? 'rgba(246, 239, 228, 0.09)' : 'rgba(45, 31, 18, 0.10)',
+        sepStrong: isDark ? 'rgba(246, 239, 228, 0.24)' : 'rgba(45, 31, 18, 0.25)',
+        cardBorder: isDark ? 'rgba(246, 239, 228, 0.08)' : 'rgba(48, 34, 20, 0.10)',
         surface,
+        surfaceWarm: isDark ? mix(surface, '#ffffff', 0.04) : mix(surface, c.background, 0.55),
+        inset: c.inputBackground,
+        pressed: isDark ? mix(surface, '#ffffff', 0.08) : mix(c.background, c.inputBackground, 0.45),
         background: c.background,
+
+        anchor: isDark ? mix(surface, '#ffffff', 0.08) : '#211711',
+        anchorInk: '#fdf8ee',
+        anchorMuted: isDark ? '#dfd0ba' : '#d8c7b0',
+        anchorGold: isDark ? '#f1cf87' : '#ecc97f',
+        anchorRing: isDark ? 'rgba(241, 207, 135, 0.28)' : 'rgba(255, 255, 255, 0.08)',
+
+        safe: isDark ? c.success : c.successText,
+        safeBg: c.successLight,
+        safeGhost: mix(c.inputBackground, c.success, isDark ? 0.34 : 0.42),
+        skip: isDark ? '#8fc0ea' : '#1e4f78',
+        skipInk: isDark ? '#0b1b29' : '#ffffff',
+        skipBg: isDark ? '#172736' : '#dfe9f2',
+        limit: isDark ? c.warning : c.warningText,
+        limitBg: c.warningLight,
+        limitGhost: mix(c.inputBackground, c.warning, isDark ? 0.34 : 0.42),
+        risk: isDark ? c.danger : c.dangerText,
+        riskBg: c.dangerLight,
+        riskGhost: mix(c.inputBackground, c.danger, isDark ? 0.34 : 0.42),
+        bestBg: isDark ? '#332712' : '#f4e6c2',
+        bestInk: isDark ? '#f1cf87' : '#6f4800',
 
         primary: c.primary,
         primarySoft: c.primaryLight,
@@ -783,8 +996,8 @@ function derivePaper(c, isDark) {
 
 // Live token map, same contract as COLORS. Populated by applyTheme(); seeded
 // from the DEFAULT palette so the frame before that call is not a different
-// theme. PAPER_LOCKED is only reinstated when the student picks Paper itself.
-export const PAPER = derivePaper(PALETTES.editorial.light, false);
+// theme.
+export const PAPER = { ...VELLUM_PAPER_LIGHT };
 
 // ─────────────────────────────────────────────────────────────
 // 1c. SUBJECT IDENTITY
@@ -797,7 +1010,7 @@ export const PAPER = derivePaper(PALETTES.editorial.light, false);
 // re-tints with the theme but the ORDER never changes — a subject keeps its slot.
 // Seeded from the default palette for the same reason PAPER is: subjectTint()
 // is called on the first render, before applyTheme() has run.
-export const SUBJECT_TINTS = buildSubjectTints(PALETTES.editorial.light, false);
+export const SUBJECT_TINTS = buildSubjectTints(PALETTES.vellum.light, false);
 
 function buildSubjectTints(c, isDark) {
     const accents = c.subjectPalette || [c.primary];
@@ -855,14 +1068,38 @@ export const SPACING = {
 // 'Times New Roman' silently falls back to Roboto on Android — which is how
 // the whole Today screen ended up sans-serif in the APK.
 export const SERIF_FONT = Platform.select({
-    ios: 'Georgia',
-    android: 'serif',
-    default: 'Georgia, serif',
+    ios: 'Newsreader_600SemiBold',
+    android: 'Newsreader_600SemiBold',
+    default: '"Newsreader_600SemiBold", "Newsreader", Georgia, serif',
 });
 
 export const UI_FONT = Platform.select({
-    ios: 'System', android: 'sans-serif', default: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    ios: 'SchibstedGrotesk_400Regular',
+    android: 'SchibstedGrotesk_400Regular',
+    default: '"SchibstedGrotesk_400Regular", "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
 });
+
+// Refined R2 typography helpers (Newsreader display + Schibsted Grotesk UI).
+// Static TTF faces encode weight/italic directly so Android never synthesizes faux-bold.
+const webFont = (face, fallback) => Platform.OS === 'web' ? `"${face}", ${fallback}` : face;
+const SERIF_FB = '"Newsreader", Georgia, serif';
+const UI_FB = '"Schibsted Grotesk", -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+const NO_ANDROID_PAD = Platform.OS === 'android' ? { includeFontPadding: false } : {};
+
+export const DISPLAY_FONT = {
+    medium:         { fontFamily: webFont('Newsreader_500Medium', SERIF_FB), ...NO_ANDROID_PAD },
+    semibold:       { fontFamily: webFont('Newsreader_600SemiBold', SERIF_FB), ...NO_ANDROID_PAD },
+    bold:           { fontFamily: webFont('Newsreader_700Bold', SERIF_FB), ...NO_ANDROID_PAD },
+    italic:         { fontFamily: webFont('Newsreader_500Medium_Italic', SERIF_FB), ...NO_ANDROID_PAD },
+    semiboldItalic: { fontFamily: webFont('Newsreader_600SemiBold_Italic', SERIF_FB), ...NO_ANDROID_PAD },
+};
+
+export const GROTESK_FONT = {
+    regular:  { fontFamily: webFont('SchibstedGrotesk_400Regular', UI_FB), ...NO_ANDROID_PAD },
+    medium:   { fontFamily: webFont('SchibstedGrotesk_500Medium', UI_FB), ...NO_ANDROID_PAD },
+    semibold: { fontFamily: webFont('SchibstedGrotesk_600SemiBold', UI_FB), ...NO_ANDROID_PAD },
+    bold:     { fontFamily: webFont('SchibstedGrotesk_700Bold', UI_FB), ...NO_ANDROID_PAD },
+};
 
 export const TYPOGRAPHY = {
     // Hero numbers and greetings

@@ -44,7 +44,7 @@ const initialState = {
         smartAlertsEnabled: true,
         erpConnected: false,
         lastErpSync: null,
-        uiPalette: 'editorial',
+        uiPalette: 'vellum',
         isAdmin: false,               // decided by the server at sign-in, never by the client
     },
 

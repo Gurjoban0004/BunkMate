@@ -31,6 +31,14 @@ export const triggerHaptic = (type = 'medium') => {
             default:
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         }
+    } else if (Platform.OS === 'web') {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            try {
+                navigator.vibrate(type === 'light' ? 14 : type === 'heavy' ? 40 : 22);
+            } catch (_) {
+                // Ignore vibration failures in restricted browser contexts
+            }
+        }
     } else {
         Vibration.vibrate(type === 'light' ? 25 : type === 'heavy' ? 100 : 50);
     }

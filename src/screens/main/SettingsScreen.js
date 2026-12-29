@@ -98,7 +98,7 @@ const SettingsScreen = ({ navigation, route }) => {
         smartAlertsEnabled = true,
         notificationTime = '07:30',
         theme = 'light',
-        uiPalette = 'editorial',
+        uiPalette = 'vellum',
         semesterEndDate = null,
     } = state.settings || {};
 
@@ -327,7 +327,7 @@ const SettingsScreen = ({ navigation, route }) => {
                             attendance: dangerThreshold + '% goal',
                             reminders: Platform.OS === 'web' ? (webReminderEnabled ? 'On' : 'Off') :
                                 Platform.OS === 'android' ? (allowed && (smartAlertsEnabled || notificationEnabled) ? 'On' : 'Off') : false,
-                            appearance: PALETTES[uiPalette]?.name || 'Linen',
+                            appearance: PALETTES[uiPalette]?.name || 'Honey Vellum',
                             privacy: circlesEnabled ? null : false,
                             college: needsSignIn ? 'Sign in' : state.settings?.erpConnected ? 'Connected' : 'Off',
                             about: 'v' + APP_VERSION,

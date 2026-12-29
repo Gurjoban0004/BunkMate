@@ -2,7 +2,7 @@ import TabScrollView from '../../components/common/TabScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import React, { useCallback, useState, useMemo, useEffect } from 'react';
 import { View, Text, StyleSheet, RefreshControl, TouchableOpacity, Platform } from 'react-native';
-import { COLORS, SPACING, PAPER, UI_FONT } from '../../theme/theme';
+import { COLORS, SPACING, PAPER, UI_FONT, GROTESK_FONT, SHADOWS } from '../../theme/theme';
 import { useApp } from '../../context/AppContext';
 import { getGreeting } from '../../utils/greeting';
 import { getTodayClasses, getCurrentClassIndex } from '../../utils/attendance';
@@ -182,8 +182,34 @@ const TodayScreen = ({ navigation }) => {
 
                 <View style={styles.content}>
                     {circlesEnabled && <TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('Circles')}
-                        style={{ padding: 16, borderRadius: 16, backgroundColor: PAPER.sage, marginBottom: 12 }}>
-                        <Text style={{ fontFamily: UI_FONT, fontSize: 17, color: PAPER.sageInk }}>Circles  ·  Compare a class with friends  ›</Text>
+                        style={[
+                            {
+                                paddingVertical: 13,
+                                paddingHorizontal: 14,
+                                borderRadius: 16,
+                                backgroundColor: PAPER.surface,
+                                borderColor: PAPER.cardBorder || PAPER.line,
+                                borderWidth: 1,
+                                marginBottom: 12,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                            },
+                            PAPER.isDark ? null : SHADOWS.small,
+                        ]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                            <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: PAPER.skip }} />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={[GROTESK_FONT.semibold, { fontSize: 14.5, lineHeight: 18, color: PAPER.ink }]} numberOfLines={1}>
+                                    Circles{now ? ` · ${shortSubjectName(now.subjectName, 10)}` : ''}
+                                </Text>
+                                <Text style={[GROTESK_FONT.regular, { fontSize: 11.5, lineHeight: 15, color: PAPER.muted, marginTop: 2 }]} numberOfLines={1}>
+                                    Compare attendance & votes with friends
+                                </Text>
+                            </View>
+                        </View>
+                        <Text style={{ fontSize: 18, color: PAPER.muted }}>›</Text>
                     </TouchableOpacity>}
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Open combined weekly skip plan" onPress={() => navigation.navigate('SkipPlan')} style={{ padding: 16, minHeight: 48, backgroundColor: PAPER.surface, borderColor: PAPER.line, borderWidth: 1, borderRadius: 16, marginBottom: 8 }}>
                         <Text style={{ fontFamily: UI_FONT, fontSize: 17, fontWeight: '600', color: PAPER.ink }}>{savedPlan ? 'Your plan today' : 'Plan your week'}</Text>

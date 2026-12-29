@@ -69,6 +69,12 @@ jest.mock('expo', () => ({
   registerRootComponent: jest.fn(),
 }));
 
+jest.mock('expo-font', () => ({
+  useFonts: jest.fn(() => [true, null]),
+  loadAsync: jest.fn(async () => {}),
+  isLoaded: jest.fn(() => true),
+}));
+
 // Native connectivity, background fetch, task manager, and OTA updates
 jest.mock('@react-native-community/netinfo', () => ({
   __esModule: true,

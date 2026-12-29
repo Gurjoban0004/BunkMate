@@ -2,6 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
+import {
+    Newsreader_500Medium,
+    Newsreader_600SemiBold,
+    Newsreader_700Bold,
+    Newsreader_500Medium_Italic,
+    Newsreader_600SemiBold_Italic,
+} from '@expo-google-fonts/newsreader';
+import {
+    SchibstedGrotesk_400Regular,
+    SchibstedGrotesk_500Medium,
+    SchibstedGrotesk_600SemiBold,
+    SchibstedGrotesk_700Bold,
+} from '@expo-google-fonts/schibsted-grotesk';
 import { AppProvider, useApp } from './src/context/AppContext';
 import AppNavigator from './src/navigation/AppNavigator';
 import { applyTheme, COLORS } from './src/theme/theme';
@@ -49,11 +63,22 @@ if (Platform.OS === 'web') {
 
 function AppContent() {
     useWebViewport();
+    useFonts({
+        Newsreader_500Medium,
+        Newsreader_600SemiBold,
+        Newsreader_700Bold,
+        Newsreader_500Medium_Italic,
+        Newsreader_600SemiBold_Italic,
+        SchibstedGrotesk_400Regular,
+        SchibstedGrotesk_500Medium,
+        SchibstedGrotesk_600SemiBold,
+        SchibstedGrotesk_700Bold,
+    });
     const { state, dispatch, isLoading, erpLastSynced } = useApp();
     const [devReady, setDevReady] = useState(!DEV_MODE || !SKIP_SETUP);
 
     const currentTheme = state?.settings?.theme || 'light';
-    const currentPalette = state?.settings?.uiPalette || 'editorial';
+    const currentPalette = state?.settings?.uiPalette || 'vellum';
     applyTheme(currentTheme, currentPalette);
 
     useEffect(() => {
@@ -61,6 +86,8 @@ function AppContent() {
             document.documentElement.style.setProperty('--presence-background', COLORS.background);
             document.documentElement.style.setProperty('--presence-focus', COLORS.textPrimary);
             document.body.style.backgroundColor = COLORS.background;
+            const grainOn = currentTheme !== 'dark' && (currentPalette === 'vellum' || currentPalette === 'paper');
+            document.documentElement.dataset.vellumGrain = grainOn ? 'on' : 'off';
             const themeMeta = document.querySelector('meta[name="theme-color"]');
             if (themeMeta) themeMeta.content = COLORS.background;
         }
